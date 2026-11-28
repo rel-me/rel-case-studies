@@ -42,7 +42,19 @@ test('map serves bounded aggregates or at most 25 sparse property points',()=>{
   const broad=api('/api/map',params);assert.equal(broad.points.length,0);assert.ok(broad.clusters.length<=64);assert.equal(broad.clusters.reduce((sum,c)=>sum+c.count,0),broad.visible);
   assert.ok(broad.clusters.every(c=>!('address' in c)&&!('record_id' in c)));
   params.set('zoom','19');const close=api('/api/map',params);assert.equal(close.points.length,25);assert.equal(close.truncated,true);
-  assert.deepEqual(Object.keys(close.points[0]).sort(),['band','latitude','longitude','record_id']);
+  assert.deepEqual(Object.keys(close.points[0]).sort(),['band','gap','latitude','longitude','record_id']);
+});
+
+test('map cluster averages exclude properties without comparisons',()=>{
+  const records=Array.from({length:26},(_,index)=>({
+    record_id:String(index),estimated_value:100,assessed_value:[10,70][index]??null,
+    latitude:36.98,longitude:-122.03
+  }));
+  const clustered=createApi({metadata:{},records})('/api/map',
+    new URLSearchParams({bbox:'-122.4,36.7,-121.5,37.4',zoom:'10'}));
+  assert.equal(clustered.clusters.length,1);
+  assert.equal(clustered.clusters[0].count,26);
+  assert.ok(Math.abs(clustered.clusters[0].gap-.6)<1e-10);
 });
 
 test('neighborhood selections filter both views and preserve an empty selection', async()=>{
@@ -118,7 +130,7 @@ test('property browsing exposes only the two requested values',()=>{
   const params=new URLSearchParams({view:'all',bbox:'-122.04,36.97,-122.02,36.99',zoom:'19',color:'assessment'});
   const assessmentMap=combined('/api/map',params);
   assert.equal(assessmentMap.points.length,3);
-  assert.equal(assessmentMap.points.find(r=>r.record_id===records[1].record_id).band,'mid');
+  assert.equal(assessmentMap.points.find(r=>r.record_id===records[1].record_id).band,'medium');
   assert.equal(assessmentMap.points.find(r=>r.record_id===records[2].record_id).band,'missing');
   const detail=combined('/api/record',new URLSearchParams({id:assessmentMap.points[0].record_id}));
   assert.equal(detail.parcel_number,'00114135');

@@ -1,4 +1,5 @@
-import {selectRecords, hasLocation, mapBand} from './study.js';
+import {selectRecords, hasLocation, mapBand, assessedDifferencePercent} from './study.js';
+import {averageGap, gapBand} from '../public/map-colors.js';
 import {AREAS, propertyArea} from './areas.js';
 
 export const PAGE_LIMIT=25;
@@ -50,14 +51,14 @@ export function createApi(snapshot){
       const [west,south,east,north]=bbox;
       const visible=located.filter(r=>r.longitude>=west&&r.longitude<=east&&r.latitude>=south&&r.latitude<=north);
       if(visible.length<=PAGE_LIMIT||zoom>=17){
-        return {points:visible.slice(0,PAGE_LIMIT).map(r=>({record_id:r.record_id,latitude:r.latitude,longitude:r.longitude,band:mapBand(r)})),clusters:[],visible:visible.length,mapped:located.length,unmapped:selected.length-located.length,truncated:visible.length>PAGE_LIMIT};
+        return {points:visible.slice(0,PAGE_LIMIT).map(r=>({record_id:r.record_id,latitude:r.latitude,longitude:r.longitude,band:mapBand(r),gap:assessedDifferencePercent(r)})),clusters:[],visible:visible.length,mapped:located.length,unmapped:selected.length-located.length,truncated:visible.length>PAGE_LIMIT};
       }
       const cells=new Map();
       for(const r of visible){
         const x=Math.min(7,Math.floor((r.longitude-west)/(east-west)*8)),y=Math.min(7,Math.floor((r.latitude-south)/(north-south)*8));
         const key=x+':'+y;if(!cells.has(key))cells.set(key,[]);cells.get(key).push(r);
       }
-      return {points:[],clusters:[...cells.values()].map(rows=>({count:rows.length,latitude:rows.reduce((sum,r)=>sum+r.latitude,0)/rows.length,longitude:rows.reduce((sum,r)=>sum+r.longitude,0)/rows.length,bounds:bounds(rows)})),visible:visible.length,mapped:located.length,unmapped:selected.length-located.length,truncated:false};
+      return {points:[],clusters:[...cells.values()].map(rows=>({count:rows.length,latitude:rows.reduce((sum,r)=>sum+r.latitude,0)/rows.length,longitude:rows.reduce((sum,r)=>sum+r.longitude,0)/rows.length,bounds:bounds(rows),gap:averageGap(rows.map(assessedDifferencePercent))})),visible:visible.length,mapped:located.length,unmapped:selected.length-located.length,truncated:false};
     }
     return undefined;
   };

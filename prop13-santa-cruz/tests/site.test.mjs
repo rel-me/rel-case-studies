@@ -89,7 +89,8 @@ test('map excludes absent or invalid locations and classifies the same two value
   assert.equal(hasLocation({latitude:44.315987,longitude:-98.43372}),false);
   assert.equal(hasLocation({latitude:36,longitude:Infinity}),false);
   assert.equal(mapBand({assessed_value:null,estimated_value:100000},'assessment'),'missing');
-  assert.equal(mapBand({assessed_value:250000,estimated_value:1000000}),'mid');
-  assert.equal(mapBand({assessed_value:1000000,estimated_value:1000000}),'full');
+  assert.equal(mapBand({assessed_value:250000,estimated_value:1000000}),'high');
+  assert.equal(mapBand({assessed_value:750000,estimated_value:1000000}),'medium');
+  assert.equal(mapBand({assessed_value:1000000,estimated_value:1000000}),'low');
   assert.equal(data.records.filter(hasLocation).length,data.metadata.with_location);
 });
