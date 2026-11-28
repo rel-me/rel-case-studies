@@ -88,6 +88,27 @@ class CountyExportTests(unittest.TestCase):
             with (destination/'data.csv').open(newline='') as stream:
                 self.assertEqual(len(list(csv.DictReader(stream))),1)
 
+    def test_incomplete_latest_annual_bill_does_not_fall_back_to_old_assessment(self):
+        import io,json,tempfile
+        from contextlib import redirect_stdout
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);source=self.empty_source(root);destination=root/'export'
+            spec=importlib.util.spec_from_file_location('county_incomplete_export',path.with_name('crawl_county_taxes.py'))
+            county=importlib.util.module_from_spec(spec);spec.loader.exec_module(county)
+            tax=county.init_database(source)
+            try:
+                tax.execute("INSERT INTO county_tax_targets(apn,zpid,address) VALUES('02625202','','1215 DOUGMAR DR')")
+                capture=county.save_capture(tax,'02625202','https://ttc.co.santa-cruz.ca.us/TaxBills/','<p>history</p>','history')
+                tax.execute('INSERT INTO county_tax_bills VALUES(?,?,?,?,?,?,?,?,?)',('02625202',2025,2026,'10000.00','5000.00',0,'[]',None,capture))
+                old=county.save_capture(tax,'02625202','https://ttc.co.santa-cruz.ca.us/TaxBills/','<p>VALUES &amp; EXEMPTIONS LAND $250,000 IMPROVEMENT $450,000 TOTAL VALUE $700,000 LESS EXEMPTION</p>','bill_detail')
+                tax.execute("INSERT INTO county_tax_listed_bills(apn,bill_key,bill_type,fiscal_start,detail_status,detail_capture_id) VALUES('02625202','old','Annual Tax Bill',2025,'complete',?)",(old,))
+                tax.execute("INSERT INTO county_tax_listed_bills(apn,bill_key,bill_type,fiscal_start,detail_status,detail_error) VALUES('02625202','latest','Annual Tax Bill',2026,'failed','detail unavailable')")
+                tax.commit()
+            finally: tax.close()
+            with redirect_stdout(io.StringIO()): module.export(source,destination,county_taxes=source)
+            records=json.loads((destination/'data.json').read_text())['records']
+            self.assertEqual(records,[])
+
     def test_public_export_shows_assessment_without_bill_or_payment_fields(self):
         import sqlite3,tempfile,json,io
         from contextlib import redirect_stdout

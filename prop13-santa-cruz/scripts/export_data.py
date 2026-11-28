@@ -179,13 +179,18 @@ def export(database, destination, county_inventory=None, county_taxes=None, supp
         prefix='county_tax_' if 'county_tax_targets' in table_names else ''
         for target in taxdb.execute(f"SELECT * FROM {prefix}targets WHERE EXISTS(SELECT 1 FROM {prefix}bills b WHERE b.apn={prefix}targets.apn)"):
             apn=target['apn']
-            detail=taxdb.execute(f"""SELECT b.fiscal_start,c.text FROM {prefix}listed_bills b
-                JOIN {prefix}captures c ON c.id=b.detail_capture_id AND c.apn=b.apn AND c.kind='bill_detail'
-                WHERE b.apn=? AND b.bill_type='Annual Tax Bill' AND b.detail_status='complete'
-                AND b.fiscal_start IS NOT NULL ORDER BY b.fiscal_start DESC""",(apn,)).fetchall()
+            detail=taxdb.execute(f"""SELECT b.fiscal_start,b.detail_status,c.text,c.id AS capture_id
+                FROM {prefix}listed_bills b
+                LEFT JOIN {prefix}captures c ON c.id=b.detail_capture_id AND c.apn=b.apn AND c.kind='bill_detail'
+                WHERE b.apn=? AND b.bill_type='Annual Tax Bill' AND b.fiscal_start IS NOT NULL
+                ORDER BY b.fiscal_start DESC""",(apn,)).fetchall()
             if not detail: continue
             year=detail[0]['fiscal_start']
-            values={assessment_total(row['text']) for row in detail if row['fiscal_start']==year}
+            latest=[row for row in detail if row['fiscal_start']==year]
+            # Do not fall back to a stale prior-year assessment when the newest
+            # listed annual bill is incomplete, failed, or lacks its capture.
+            if any(row['detail_status']!='complete' or row['capture_id'] is None for row in latest): continue
+            values={assessment_total(row['text']) for row in latest}
             if len(values)!=1 or None in values: continue
             assessment=next(iter(values))
             matches=by_apn.get(apn,[]) or county_records_by_apn.get(apn,[])
