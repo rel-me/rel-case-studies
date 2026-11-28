@@ -68,6 +68,8 @@ test('worker serves only allowlisted public study files and guards its route',as
   const index=await worker.fetch(new Request('https://rel.me'+BASE),env);
   assert.equal(index.status,200);assert.equal(path,'/index.html');
   assert.match(index.headers.get('Content-Security-Policy'),/frame-ancestors 'none'/);
+  assert.equal((await worker.fetch(new Request('https://rel.me'+BASE+'/map-colors.js'),env)).status,200);
+  assert.equal(path,'/map-colors.js');
   for(const suffix of ['-other','/dashboard','/api/data','/output/database.sqlite3','/worker.js']){
     assert.equal((await worker.fetch(new Request('https://rel.me'+BASE+suffix),env)).status,404);
   }
@@ -92,5 +94,6 @@ test('map excludes absent or invalid locations and classifies the same two value
   assert.equal(mapBand({assessed_value:250000,estimated_value:1000000}),'high');
   assert.equal(mapBand({assessed_value:750000,estimated_value:1000000}),'medium');
   assert.equal(mapBand({assessed_value:1000000,estimated_value:1000000}),'low');
+  assert.equal(mapBand({assessed_value:1750000,estimated_value:1000000}),'high');
   assert.equal(data.records.filter(hasLocation).length,data.metadata.with_location);
 });

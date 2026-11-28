@@ -47,7 +47,7 @@ test('map serves bounded aggregates or at most 25 sparse property points',()=>{
 
 test('map cluster averages exclude properties without comparisons',()=>{
   const records=Array.from({length:26},(_,index)=>({
-    record_id:String(index),estimated_value:100,assessed_value:[10,70][index]??null,
+    record_id:String(index),estimated_value:100,assessed_value:[10,70,130,190][index]??null,
     latitude:36.98,longitude:-122.03
   }));
   const clustered=createApi({metadata:{},records})('/api/map',

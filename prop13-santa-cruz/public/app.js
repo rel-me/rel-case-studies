@@ -1,4 +1,4 @@
-import {GAP_BANDS, averageGap, gapBand} from './map-colors.js';
+import {GAP_BANDS, averageGap, gapBand} from './map-colors.js?v=2';
 
 const BASE = '/case-studies/prop13-santa-cruz';
 const COUNTY_TAX_LOOKUP = 'https://ttc.co.santa-cruz.ca.us/TaxBills/';
@@ -114,7 +114,7 @@ async function refreshMap(){
     propertyMarkers.clearLayers();serverClusters.clearLayers();
     const L=window.L;
     for(const group of result.clusters){
-      const description=`${group.count} records · Average difference: ${percent(group.gap)}. Zoom in.`;
+      const description=`${group.count} records · Average absolute difference: ${percent(group.gap)}. Zoom in.`;
       const marker=L.marker([group.latitude,group.longitude],{title:description,alt:description,icon:clusterIcon(L,group.count,group.gap)});
       marker.on('click',()=>propertyMap.fitBounds(group.bounds,{padding:[35,35],maxZoom:19}));serverClusters.addLayer(marker);
     }
@@ -153,7 +153,7 @@ function renderMap() {
     })
       .bindPopup(mapPopup(r)).addTo(propertyMap).openPopup();
   }
-  $('map-legend').replaceChildren(element('strong','Value difference as a share of the estimate'));
+  $('map-legend').replaceChildren(element('strong','Absolute value difference as a share of the estimate'));
   for(const [band,text] of GAP_BANDS){const item=element('span');item.append(element('i',null,'legend-dot pin-'+band),document.createTextNode(text));$('map-legend').append(item);}
   clearTimeout(mapTimer);mapTimer=setTimeout(refreshMap,250);
 }

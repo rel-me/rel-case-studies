@@ -210,10 +210,12 @@ are served alongside the library files in `public/vendor`.
 The exporter includes validated latitude/longitude pairs and coordinate provenance
 from existing property records, with a county-area sanity check and recorded city parcel bounding-box centers as a fallback for missing or out-of-area coordinates. The map shows approximate points, not parcel
 boundaries. County-only records without coordinates remain in the list and count
-as unmapped. Marker colors show the difference as a share of the estimate.
+as unmapped. Marker colors show the absolute difference as a share of the estimate;
+the signed estimate-minus-assessment values in the table and property details are
+unchanged.
 Green marks gaps below 25%, yellow marks 25% to under 75%, and red marks 75%
 or more. Gray marks unavailable comparisons. Cluster colors use the average
-percentage gap among comparable records, and the number is the total record
+absolute percentage gap among comparable records, and the number is the total record
 count. Popup links open the same property
 details as the list. Future data refreshes must preserve coordinate fields and
 report missing-location coverage.
