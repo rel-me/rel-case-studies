@@ -8,6 +8,12 @@ module=importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
 
 
 class TaxEvidenceTests(unittest.TestCase):
+    def test_assessment_total_requires_a_matching_itemized_county_section(self):
+        valid='VALUES & EXEMPTIONS LAND $125,000 IMPROVEMENT $25,000 PERSONAL $800 TOTAL VALUE $150,800 LESS EXEMPTION'
+        self.assertEqual(module.assessment_total(valid),150800)
+        self.assertIsNone(module.assessment_total(valid.replace('$150,800','$772')))
+        self.assertIsNone(module.assessment_total('TOTAL VALUE $772 LESS EXEMPTION'))
+
     def test_bulk_exports_cannot_target_the_deployed_asset_directory(self):
         with self.assertRaisesRegex(ValueError, 'public assets'):
             module.export(Path('unused.sqlite3'), path.parents[1] / 'public')
@@ -59,8 +65,10 @@ class CountyExportTests(unittest.TestCase):
                 tax.execute("INSERT INTO county_tax_targets(apn,zpid,address) VALUES('02625202','','1215 DOUGMAR DR')")
                 capture=county.save_capture(tax,'02625202','https://ttc.co.santa-cruz.ca.us/TaxBills/','<p>history</p>','history')
                 tax.execute('INSERT INTO county_tax_bills VALUES(?,?,?,?,?,?,?,?,?)',('02625202',2025,2026,'10000.00','5000.00',0,'[]',None,capture))
-                detail=county.save_capture(tax,'02625202','https://ttc.co.santa-cruz.ca.us/TaxBills/','<p>TOTAL VALUE $700,000 LESS EXEMPTION</p>','bill_detail')
+                detail=county.save_capture(tax,'02625202','https://ttc.co.santa-cruz.ca.us/TaxBills/','<p>VALUES &amp; EXEMPTIONS LAND $250,000 IMPROVEMENT $450,000 TOTAL VALUE $700,000 LESS EXEMPTION</p>','bill_detail')
                 tax.execute("INSERT INTO county_tax_listed_bills(apn,bill_key,bill_type,fiscal_start,detail_status,detail_capture_id) VALUES('02625202','test','Annual Tax Bill',2025,'complete',?)",(detail,))
+                newest=county.save_capture(tax,'02625202','https://ttc.co.santa-cruz.ca.us/TaxBills/','<p>VALUES &amp; EXEMPTIONS LAND $255,000 IMPROVEMENT $459,000 TOTAL VALUE $714,000 LESS EXEMPTION</p>','bill_detail')
+                tax.execute("INSERT INTO county_tax_listed_bills(apn,bill_key,bill_type,fiscal_start,detail_status,detail_capture_id) VALUES('02625202','latest','Annual Tax Bill',2026,'complete',?)",(newest,))
                 tax.commit()
                 expected_date=tax.execute('SELECT max(captured_at) FROM county_tax_captures').fetchone()[0][:10]
             finally: tax.close()
@@ -69,7 +77,8 @@ class CountyExportTests(unittest.TestCase):
             self.assertEqual(record['address'],'1215 DOUGMAR DR')
             self.assertEqual(record['parcel_number'],'02625202')
             self.assertIsNone(record['estimated_value'])
-            self.assertEqual(record['assessed_value'],700000)
+            self.assertEqual(record['assessed_value'],714000)
+            self.assertEqual(record['assessment_year'],2026)
             self.assertEqual(record['assessment_source'],'Santa Cruz County Tax Collector')
             self.assertEqual(data['metadata']['snapshot_date'],expected_date)
             self.assertEqual(data['metadata']['with_estimate'],0)
@@ -78,6 +87,27 @@ class CountyExportTests(unittest.TestCase):
             self.assertFalse({'apn','zpid','annual_tax','annual_paid','source_url'} & record.keys())
             with (destination/'data.csv').open(newline='') as stream:
                 self.assertEqual(len(list(csv.DictReader(stream))),1)
+
+    def test_incomplete_latest_annual_bill_does_not_fall_back_to_old_assessment(self):
+        import io,json,tempfile
+        from contextlib import redirect_stdout
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);source=self.empty_source(root);destination=root/'export'
+            spec=importlib.util.spec_from_file_location('county_incomplete_export',path.with_name('crawl_county_taxes.py'))
+            county=importlib.util.module_from_spec(spec);spec.loader.exec_module(county)
+            tax=county.init_database(source)
+            try:
+                tax.execute("INSERT INTO county_tax_targets(apn,zpid,address) VALUES('02625202','','1215 DOUGMAR DR')")
+                capture=county.save_capture(tax,'02625202','https://ttc.co.santa-cruz.ca.us/TaxBills/','<p>history</p>','history')
+                tax.execute('INSERT INTO county_tax_bills VALUES(?,?,?,?,?,?,?,?,?)',('02625202',2025,2026,'10000.00','5000.00',0,'[]',None,capture))
+                old=county.save_capture(tax,'02625202','https://ttc.co.santa-cruz.ca.us/TaxBills/','<p>VALUES &amp; EXEMPTIONS LAND $250,000 IMPROVEMENT $450,000 TOTAL VALUE $700,000 LESS EXEMPTION</p>','bill_detail')
+                tax.execute("INSERT INTO county_tax_listed_bills(apn,bill_key,bill_type,fiscal_start,detail_status,detail_capture_id) VALUES('02625202','old','Annual Tax Bill',2025,'complete',?)",(old,))
+                tax.execute("INSERT INTO county_tax_listed_bills(apn,bill_key,bill_type,fiscal_start,detail_status,detail_error) VALUES('02625202','latest','Annual Tax Bill',2026,'failed','detail unavailable')")
+                tax.commit()
+            finally: tax.close()
+            with redirect_stdout(io.StringIO()): module.export(source,destination,county_taxes=source)
+            records=json.loads((destination/'data.json').read_text())['records']
+            self.assertEqual(records,[])
 
     def test_public_export_shows_assessment_without_bill_or_payment_fields(self):
         import sqlite3,tempfile,json,io
@@ -92,14 +122,14 @@ class CountyExportTests(unittest.TestCase):
               INSERT INTO homes VALUES('one','1 City St','Santa Cruz','95060','SINGLE_FAMILY',3,1000);
               INSERT INTO captures VALUES(1,'2026-10-16T00:00:00+00:00');
               INSERT INTO inventory_addresses VALUES('a','one','matched');''')
-            db.execute('INSERT INTO observations VALUES(?,?,?,?)',(1,'one',1000000,json.dumps({'taxAssessedValue':200000})))
+            db.execute('INSERT INTO observations VALUES(?,?,?,?)',(1,'one',1000000,json.dumps({'taxAssessedValue':772,'taxHistory':[{'value':200000,'time':1700000000000}]})))
             db.execute('INSERT INTO inventory_parcels VALUES(?,?,?,?)',('a','00114135',json.dumps({'attributes':{'SCCityLMT':'Yes'}}),'residential'));db.commit();db.close()
             spec=importlib.util.spec_from_file_location('county',path.with_name('crawl_county_taxes.py'));county=importlib.util.module_from_spec(spec);spec.loader.exec_module(county)
             taxpath=source;tax=county.init_database(taxpath)
             tax.execute("INSERT INTO county_tax_targets(apn,zpid,address) VALUES('02625202','','1215 DOUGMAR DR')")
             capture=county.save_capture(tax,'02625202','https://ttc.co.santa-cruz.ca.us/TaxBills/','<p>history</p>','history')
             tax.execute('INSERT INTO county_tax_bills VALUES(?,?,?,?,?,?,?,?,?)',('02625202',2025,2026,'10000.00','5000.00',0,'[]',None,capture))
-            detail=county.save_capture(tax,'02625202','https://ttc.co.santa-cruz.ca.us/TaxBills/','<p>TOTAL VALUE $700,000 LESS EXEMPTION</p>','bill_detail')
+            detail=county.save_capture(tax,'02625202','https://ttc.co.santa-cruz.ca.us/TaxBills/','<p>VALUES &amp; EXEMPTIONS LAND $250,000 IMPROVEMENT $450,000 TOTAL VALUE $700,000 LESS EXEMPTION</p>','bill_detail')
             tax.execute("INSERT INTO county_tax_listed_bills(apn,bill_key,bill_type,fiscal_start,detail_status,detail_capture_id) VALUES('02625202','test','Annual Tax Bill',2025,'complete',?)",(detail,));tax.commit();tax.close()
             county_path=root/'county.sqlite3';county_db=sqlite3.connect(county_path)
             county_db.execute('CREATE TABLE parcels(apn TEXT,address TEXT,postal_city TEXT,postal_code TEXT,municipality TEXT,in_santa_cruz_city INTEGER,residential INTEGER)')
@@ -128,6 +158,8 @@ class CountyExportTests(unittest.TestCase):
             self.assertEqual(record['parcel_number'],'02625202')
             city_record=next(r for r in data['records'] if r['address']=='1 City St')
             self.assertEqual(city_record['parcel_number'],'00114135')
+            self.assertIsNone(city_record['assessed_value'])
+            self.assertIsNone(city_record['assessment_source'])
             self.assertFalse({'apn','zpid','owner','source_url'} & record.keys())
             self.assertFalse({'annual_tax','annual_paid','fully_paid','installments','county_installments','fiscal_year','payment_status'} & record.keys())
             self.assertEqual(data['metadata']['with_estimate'],2);self.assertEqual(len(data['records']),2)

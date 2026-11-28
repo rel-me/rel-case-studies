@@ -9,9 +9,11 @@ amounts from capital values. It does not infer annual payments from assessments.
 
 ## Data
 
-The snapshot contains captured estimates and comparable assessments; counts and
-source years depend on the most recent local export. Unknown assessment years
-stay unknown. Bill and payment data remain private.
+The snapshot pairs captured third-party estimates with gross assessed values
+from county annual bills. The exporter uses the latest captured annual detail
+and checks that its total equals the itemized values. Properties awaiting a
+county assessment can show their estimate without a calculated difference.
+Bill and payment data remain private.
 
 A sanitized server-side snapshot supports the public paginated API; it is not a static download. Raw SQLite databases, page captures,
 browser state, estimate-provider identifiers and the local crawl dashboard are

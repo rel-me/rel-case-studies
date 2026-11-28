@@ -161,6 +161,7 @@ function openRecord(r) {
   $('detail-title').textContent=r.address || 'Property record';
   $('detail-subtitle').textContent=[r.city,r.postal_code,r.in_santa_cruz_city===true?'Santa Cruz city limits':r.in_santa_cruz_city===false?'Outside Santa Cruz city':'Boundary unknown',label(r.home_type)].filter(Boolean).join(' · ');
   const fields=[['Third-party estimate',money(r.estimated_value)],['Assessed value for tax purposes',money(r.assessed_value)],['Value difference (estimate minus assessed)',money(difference(r))],['Percentage difference (share of estimate)',percent(differencePercent(r))]];
+  if(r.assessment_year&&r.assessment_source)fields.push(['Assessment source',`${r.assessment_source} · ${r.assessment_year}–${r.assessment_year+1}`]);
   $('detail-fields').replaceChildren();
   for(const [key,value] of fields) { const group=element('div'); group.append(element('dt',key),element('dd',String(value))); $('detail-fields').append(group); }
   const parcel=parcelLink(r);
@@ -225,7 +226,7 @@ function applySort(){
 
 async function configureRecords(initialSort='assessment-gap',initialDirection) {
   page=1;
-  $('mode-note').textContent='Compare each property’s third-party estimate with its county assessed value for tax purposes.';
+  $('mode-note').textContent='Differences use assessed values verified against county annual tax bills. Properties with only an estimate have no comparison.';
   $('table-caption').textContent='Third-party estimates and assessed values for tax purposes';
   $('sort').replaceChildren();
   for(const [field,label] of Object.entries(SORT_LABELS)){
