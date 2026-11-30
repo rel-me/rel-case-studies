@@ -55,6 +55,11 @@ async def ensure_session(args):
 
 TAX_SESSION_NAME = 'Santa Cruz county tax crawl'
 RELOAD_STOP = 'REL configuration reload could not be recovered; queue retained'
+REATTACH_AFTER_FAILURES = 3
+
+
+def retry_delay(consecutive_failures):
+    return min(100, 10 * 2 ** min(consecutive_failures, 4))
 
 
 class ConfigurationRecoveryFailed(RuntimeError):
@@ -556,6 +561,14 @@ async def crawl(args, db):
                         stop_reason=reason, updated_at=datetime.now(timezone.utc).isoformat())
         temporary=progress_path.with_suffix('.tmp')
         temporary.write_text(json.dumps(progress,indent=2)+'\n');temporary.replace(progress_path)
+
+    async def reattach_session():
+        nonlocal browser, page
+        attached = await playwright.chromium.launch(session_id=session,rel_base_url=args.base_url)
+        attached_page = await attached.new_page()
+        await browser.close()
+        browser, page = attached, attached_page
+
     def record_error(context, error, terminal):
         apn = context.request.user_data['apn']
         with db:
@@ -667,6 +680,7 @@ async def crawl(args, db):
             db.execute("UPDATE county_tax_targets SET status='complete',captured_at=?,error=NULL WHERE apn=?",(datetime.now(timezone.utc).isoformat(),apn))
         failures = 0
         replacements = 0
+        progress.pop('session_reattached', None)
         save_progress()
         print(json.dumps({'parcel':apn,'bills':len(bills),**summary(db)}),flush=True)
         # Add modest jitter between parcels in addition to the crawl-wide rate cap.
@@ -675,19 +689,24 @@ async def crawl(args, db):
     @crawler.router.default_handler
     async def handle(context):
         try:
-            await process_parcel(context)
+            refresh = failures >= REATTACH_AFTER_FAILURES and not progress.get('session_reattached')
+            if refresh:
+                progress['session_reattached'] = True
+                save_progress()
+                print(json.dumps({'recovery':'Reattaching the same REL tax Session and reloading the county search form',
+                                  'consecutive_failures':failures}),flush=True)
+                await reattach_session()
+            await process_parcel(context, force_reload=refresh)
         except Exception as error:
             async def replace_session():
-                nonlocal replacements, session, browser, page
+                nonlocal replacements, session
                 # Keep REL recovery independent of Crawlee's ordinary parcel retry.
                 replacements += 1
                 save_progress()
                 print(json.dumps({'recovery': 'Replacing tax Session after REL requested a reload'}), flush=True)
                 try:
                     session = await replace_tax_session(args, session)
-                    await browser.close()
-                    browser = await playwright.chromium.launch(session_id=session, rel_base_url=args.base_url)
-                    page = await browser.new_page()
+                    await reattach_session()
                 except Exception as replacement_error:
                     raise ConfigurationRecoveryFailed(str(replacement_error)) from replacement_error
                 print(json.dumps({'session': session, 'recovery': 'Retrying parcel with replacement tax Session'}), flush=True)
@@ -699,7 +718,9 @@ async def crawl(args, db):
     async def retry(context,error):
         record_error(context,error,False)
         context.request.forefront = True
-        await asyncio.sleep(10)
+        delay = retry_delay(failures)
+        print(json.dumps({'retry_delay_seconds':delay,'consecutive_failures':failures}),flush=True)
+        await asyncio.sleep(delay)
 
     @crawler.failed_request_handler
     async def failed(context,error):

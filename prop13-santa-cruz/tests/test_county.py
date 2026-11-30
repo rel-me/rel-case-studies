@@ -17,6 +17,10 @@ def bill(year,paid,amount='4,233.72',kind='Annual Tax Bill'):
 
 
 class CountyTaxTests(unittest.TestCase):
+    def test_retry_delay_doubles_until_100_seconds(self):
+        self.assertEqual([county.retry_delay(failures) for failures in range(11)],
+                         [10,20,40,80,100,100,100,100,100,100,100])
+
     def setUp(self):
         self.header='<table class="paddedtable"><tr><td>Parcel/Account #</td><td>009-123-26</td><td>Situs Address</td><td>992 PROSPECT HEIGHTS</td></tr></table>'
 
