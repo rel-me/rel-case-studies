@@ -523,12 +523,11 @@ async def crawl(args, db):
         return 2
 
     # Imports stay here so parser tests do not require the browser dependencies.
-    from crawlee import ConcurrencySettings, Request
+    from crawlee import ConcurrencySettings, Request, service_locator
     from crawlee.configuration import Configuration
     from crawlee.storages import RequestQueue
     from crawlee.statistics import Statistics
     from crawlee.storage_clients import FileSystemStorageClient
-    from crawlee.events import LocalEventManager
     from crawlee.crawlers import BasicCrawler
     from rel_playwright.async_api import async_playwright
     session = await ensure_session(args)
@@ -538,13 +537,15 @@ async def crawl(args, db):
     session_state = json.loads(args.session_file.read_text())
     history_supported = not (session_state.get('group_id') or session_state.get('project_id'))
     config = Configuration(storage_dir=str(args.output/'county-crawlee'), purge_on_start=False, max_used_cpu_ratio=1.0)
+    service_locator.set_configuration(config)
+    event_manager = service_locator.get_event_manager()
     storage = FileSystemStorageClient()
     queue = await RequestQueue.open(name='county-full-bill-pages-v1', configuration=config, storage_client=storage)
     # BasicCrawler owns the same persistent queue/retries. The awaited REL Page
     # owns serial navigation so Crawlee does not reload SEARCH before each APN.
     crawler = BasicCrawler(configuration=config, use_session_pool=False, retry_on_blocked=False,
         respect_robots_txt_file=False,
-        request_manager=queue, storage_client=storage, event_manager=LocalEventManager(),
+        request_manager=queue, storage_client=storage, event_manager=event_manager,
         statistics=Statistics.with_default_state(persistence_enabled=False), max_requests_per_crawl=args.max_properties,
         max_request_retries=1,
         request_handler_timeout=timedelta(minutes=15),
