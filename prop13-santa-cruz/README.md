@@ -258,6 +258,12 @@ the existing form/history reuse. The retry budget stays unchanged: if the fresh
 form still fails, normal failure accounting applies. Access denials still stop
 the crawl, and saved terminal failures or safety stops are not cleared/retried.
 
+The wait before a parcel retry starts at 10 seconds and doubles with each
+consecutive failed parcel, up to 100 seconds. After three consecutive parcel
+failures, the next parcel reattaches to the existing REL Session and loads a
+fresh county search form. This happens once per failure streak. A successful
+parcel resets the streak and the backoff.
+
 When REL reports that browser configuration changed and requires a reload, the
 tax worker can replace its dedicated Session once and retry the parcel through
 the same Project, Profile, and proxy route. A successful parcel resets the
