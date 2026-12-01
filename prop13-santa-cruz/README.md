@@ -264,6 +264,12 @@ failures, the next parcel reattaches to the existing REL Session and loads a
 fresh county search form. This happens once per failure streak. A successful
 parcel resets the streak and the backoff.
 
+If all three failures specifically report that REL could not create its local
+Chromium browser, the next parcel may use a replacement Session instead. It
+shares the single replacement budget with configuration reload recovery and
+preserves the configured Project, Profile and proxy route. Ordinary page or
+selector timeouts use the same Session.
+
 When REL reports that browser configuration changed and requires a reload, the
 tax worker can replace its dedicated Session once and retry the parcel through
 the same Project, Profile, and proxy route. A successful parcel resets the
