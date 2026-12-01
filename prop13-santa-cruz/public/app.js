@@ -1,3 +1,5 @@
+import {GAP_BANDS, averageGap, gapBand} from './map-colors.js?v=2';
+
 const BASE = '/case-studies/prop13-santa-cruz';
 const COUNTY_TAX_LOOKUP = 'https://ttc.co.santa-cruz.ca.us/TaxBills/';
 const PAGE_SIZE = 25;
@@ -99,6 +101,9 @@ function clearMapFocus(){
   if(!focusedProperty)return;
   focusedMarker?.remove();focusedMarker=null;focusedProperty=null;mapSelection='';
 }
+function clusterIcon(L,count,gap){
+  return L.divIcon({html:String(count),className:'map-cluster pin-'+gapBand(gap),iconSize:[42,42]});
+}
 async function refreshMap(){
   if(layout!=='map'||!propertyMap)return;
   mapAbort?.abort();mapAbort=new AbortController();const signal=mapAbort.signal;
@@ -109,12 +114,14 @@ async function refreshMap(){
     propertyMarkers.clearLayers();serverClusters.clearLayers();
     const L=window.L;
     for(const group of result.clusters){
-      const marker=L.marker([group.latitude,group.longitude],{title:`${group.count} records; zoom in`,alt:`${group.count} records; zoom in`,icon:L.divIcon({html:String(group.count),className:'map-cluster',iconSize:[42,42]})});
+      const description=`${group.count} records · Average absolute difference: ${percent(group.gap)}. Zoom in.`;
+      const marker=L.marker([group.latitude,group.longitude],{title:description,alt:description,icon:clusterIcon(L,group.count,group.gap)});
       marker.on('click',()=>propertyMap.fitBounds(group.bounds,{padding:[35,35],maxZoom:19}));serverClusters.addLayer(marker);
     }
     for(const point of result.points){
       if(point.record_id===focusedProperty?.record_id)continue;
-      const marker=L.marker([point.latitude,point.longitude],{title:'View property record',alt:'View property record',icon:L.divIcon({className:'property-pin pin-'+point.band,html:'',iconSize:[14,14]})});
+      const description=`View property record · Difference: ${percent(point.gap)}`;
+      const marker=L.marker([point.latitude,point.longitude],{title:description,alt:description,gap:point.gap,icon:L.divIcon({className:'property-pin pin-'+point.band,html:'',iconSize:[14,14]})});
       marker.on('click',async()=>{try{const r=await api('record',new URLSearchParams({id:point.record_id}));marker.bindPopup(mapPopup(r)).openPopup();}catch(error){$('map-error').textContent=error.message;$('map-error').hidden=false;}});propertyMarkers.addLayer(marker);
     }
     $('map-status').textContent=`${number.format(result.mapped)} matching locations · ${number.format(result.unmapped)} locations unavailable. ${result.clusters.length?`${number.format(result.visible)} records in this area, shown as aggregate groups. Zoom in for properties.`:`${result.points.length} of ${number.format(result.visible)} records in this area shown.`}${result.truncated?' Zoom in further or use List to browse more.':''}`;
@@ -129,7 +136,8 @@ function renderMap() {
     propertyMap=L.map('property-map',{scrollWheelZoom:false}).setView([37.03,-121.98],10);
     const tiles=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,updateWhenIdle:true,keepBuffer:1,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'});
     tiles.on('tileerror',()=>{$('map-error').textContent='Background map unavailable. Use List if needed.';$('map-error').hidden=false;});tiles.addTo(propertyMap);
-    propertyMarkers=L.markerClusterGroup({animate:false,showCoverageOnHover:false,maxClusterRadius:45,iconCreateFunction:cluster=>L.divIcon({html:String(cluster.getChildCount()),className:'map-cluster',iconSize:[42,42]})}).addTo(propertyMap);
+    propertyMarkers=L.markerClusterGroup({animate:false,showCoverageOnHover:false,maxClusterRadius:45,
+      iconCreateFunction:cluster=>clusterIcon(L,cluster.getChildCount(),averageGap(cluster.getAllChildMarkers().map(marker=>marker.options.gap)))}).addTo(propertyMap);
     serverClusters=L.featureGroup().addTo(propertyMap);
     propertyMap.on('moveend',()=>{clearTimeout(mapTimer);mapTimer=setTimeout(refreshMap,250);});
   }
@@ -141,12 +149,12 @@ function renderMap() {
     propertyMap.setView(point,18,{animate:false});
     focusedMarker=L.marker(point,{
       title:r.address||'Selected property',alt:r.address||'Selected property',
-      icon:L.divIcon({className:'property-pin focused-pin',html:'',iconSize:[20,20]})
+      icon:L.divIcon({className:'property-pin focused-pin pin-'+gapBand(differencePercent(r)),html:'',iconSize:[20,20]})
     })
       .bindPopup(mapPopup(r)).addTo(propertyMap).openPopup();
   }
-  $('map-legend').replaceChildren(element('strong','Assessed value relative to third-party estimate'));
-  for(const [band,text] of [['low','Below 25%'],['mid','25–<50%'],['high','50–<100%'],['full','100% or more'],['missing','Comparison unavailable']]){const item=element('span');item.append(element('i',null,'legend-dot pin-'+band),document.createTextNode(text));$('map-legend').append(item);}
+  $('map-legend').replaceChildren(element('strong','Absolute value difference as a share of the estimate'));
+  for(const [band,text] of GAP_BANDS){const item=element('span');item.append(element('i',null,'legend-dot pin-'+band),document.createTextNode(text));$('map-legend').append(item);}
   clearTimeout(mapTimer);mapTimer=setTimeout(refreshMap,250);
 }
 

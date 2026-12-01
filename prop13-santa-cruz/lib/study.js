@@ -1,3 +1,5 @@
+import {gapBand} from '../public/map-colors.js';
+
 export function assessedRatio(record) {
   return Number.isFinite(record.assessed_value) && record.assessed_value > 0
     && Number.isFinite(record.estimated_value) && record.estimated_value > 0
@@ -49,7 +51,5 @@ export function hasLocation(r) {
 }
 
 export function mapBand(record) {
-  const ratio=assessedRatio(record);
-  if(ratio==null)return 'missing';
-  return ratio<.25?'low':ratio<.5?'mid':ratio<1?'high':'full';
+  return gapBand(assessedDifferencePercent(record));
 }
