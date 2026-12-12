@@ -9,13 +9,17 @@ amounts from capital values. It does not infer annual payments from assessments.
 
 ## Data
 
-The snapshot contains captured estimates and comparable assessments; counts and
-source years depend on the most recent local export. Unknown assessment years
-stay unknown. Bill and payment data remain private.
+The snapshot pairs captured third-party estimates with gross assessed values
+from county annual bills. The exporter uses the latest captured annual detail
+and checks that its total equals the itemized values. Properties awaiting a
+county assessment can show their estimate without a calculated difference.
+Bill and payment data remain private.
 
 A sanitized server-side snapshot supports the public paginated API; it is not a static download. Raw SQLite databases, page captures,
-browser state, source-specific identifiers and the local crawl dashboard are
+browser state, estimate-provider identifiers and the local crawl dashboard are
 excluded. The dashboard remains bound to loopback on port 8787.
+An unambiguous county parcel number links to the County Tax Collector lookup.
+Enter that number on the county page to find the parcel.
 
 Regenerate the export from a local capture database:
 
@@ -199,8 +203,9 @@ Expand opens a map-only view with the same filters and map center. Back to list
 restores the current page. Link directly to the expanded view with `layout=map`. The map uses locally served Leaflet 1.9.4 and
 Leaflet.markercluster 1.5.3 with OpenStreetMap raster tiles and visible attribution.
 Tiles load in both layouts for the visible viewport, with normal browser caching.
-No address searches are sent to a geocoding service. Vendor licenses are served
-alongside the library files in `public/vendor`.
+Click an address to open its recorded point on the study map. For an address
+without coordinates, the link opens a search in OpenStreetMap. Vendor licenses
+are served alongside the library files in `public/vendor`.
 
 The exporter includes validated latitude/longitude pairs and coordinate provenance
 from existing property records, with a county-area sanity check and recorded city parcel bounding-box centers as a fallback for missing or out-of-area coordinates. The map shows approximate points, not parcel
@@ -208,6 +213,7 @@ boundaries. County-only records without coordinates remain in the list and count
 as unmapped; their locations are never guessed. Clusters show record counts,
 not average tax rates. Individual markers use a continuous percentage difference scale,
 with gray for unavailable comparisons. Hover, click or tap to open a popup.
+Cluster colors show the average absolute percentage difference among comparable records.
 Popup links open the same property
 details as the list. Future data refreshes must preserve coordinate fields and
 report missing-location coverage.
