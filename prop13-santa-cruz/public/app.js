@@ -36,6 +36,70 @@ function mapPopup(r){
   ])popup.append(element('p',text));
   const button=element('button','View property details');button.addEventListener('click',()=>openRecord(r));popup.append(button);return popup;
 }
+export function pinColor(value){
+  if(!Number.isFinite(value))return null;
+  const end=value<0?'--negative':'--positive';
+  return `color-mix(in srgb, var(--zero), var(${end}) ${Math.min(1,Math.abs(value))*100}%)`;
+}
+
+function propertyMarker(point){
+  const L=window.L, color=pinColor(point.difference_percent);
+  const marker=L.marker([point.latitude,point.longitude],{
+    icon:L.divIcon({className:'property-pin pin-missing',html:'',iconSize:[14,14]})
+  });
+  marker.on('add',()=>{
+    const pin=marker.getElement();
+    pin.setAttribute('aria-label','View property record');
+    if(color)pin.style.backgroundColor=color;
+  });
+
+  // Keep the map still while browsing. A pan would reload the visible markers.
+  const popup=L.popup({autoPan:false,offset:[0,-7]}).setLatLng(marker.getLatLng());
+  let openTimer,closeTimer,pinned=false,record;
+  function stay(){clearTimeout(closeTimer);}
+  function leave(){
+    clearTimeout(openTimer);
+    if(!pinned)closeTimer=setTimeout(()=>popup.close(),250);
+  }
+  function reset(){
+    clearTimeout(openTimer);
+    stay();
+    pinned=false;
+  }
+  popup.on('remove',reset);
+  marker.on('remove',()=>{reset();popup.close();});
+  async function show(){
+    if(popup.isOpen())return;
+    popup.setContent('Loading property…').openOn(propertyMap);
+    const box=popup.getElement();
+    box.style.translate='none';
+    box.onmouseenter=stay;
+    box.onmouseleave=leave;
+    const controller=new AbortController();
+    const cancel=()=>controller.abort();
+    popup.once('remove',cancel);
+    try{
+      record??=await api('record',new URLSearchParams({id:point.record_id}),controller.signal);
+      if(controller.signal.aborted)return;
+      popup.setContent(mapPopup(record));
+    }catch(error){
+      if(controller.signal.aborted)return;
+      popup.setContent(element('p',error.message));
+    }finally{
+      popup.off('remove',cancel);
+    }
+    // Keep the content reachable at the edges without moving the pin.
+    const bounds=propertyMap.getContainer().getBoundingClientRect();
+    const rect=box.getBoundingClientRect();
+    const dx=Math.max(bounds.left+4-rect.left,Math.min(0,bounds.right-4-rect.right));
+    const dy=Math.max(0,bounds.top+4-rect.top);
+    box.style.translate=`${dx}px ${dy}px`;
+  }
+  marker.on('mouseover',()=>{stay();openTimer=setTimeout(show,120);});
+  marker.on('mouseout',leave);
+  marker.on('click',()=>{reset();pinned=true;show();});
+  return marker;
+}
 async function refreshMap(){
   if(layout!=='map'||!propertyMap)return;
   mapAbort?.abort();mapAbort=new AbortController();const signal=mapAbort.signal;
@@ -49,10 +113,7 @@ async function refreshMap(){
       const marker=L.marker([group.latitude,group.longitude],{title:`${group.count} records; zoom in`,alt:`${group.count} records; zoom in`,icon:L.divIcon({html:String(group.count),className:'map-cluster',iconSize:[42,42]})});
       marker.on('click',()=>propertyMap.fitBounds(group.bounds,{padding:[35,35],maxZoom:19}));serverClusters.addLayer(marker);
     }
-    for(const point of result.points){
-      const marker=L.marker([point.latitude,point.longitude],{title:'View property record',alt:'View property record',icon:L.divIcon({className:'property-pin pin-'+point.band,html:'',iconSize:[14,14]})});
-      marker.on('click',async()=>{try{const r=await api('record',new URLSearchParams({id:point.record_id}));marker.bindPopup(mapPopup(r)).openPopup();}catch(error){$('map-error').textContent=error.message;$('map-error').hidden=false;}});propertyMarkers.addLayer(marker);
-    }
+    for(const point of result.points)propertyMarkers.addLayer(propertyMarker(point));
     $('map-status').textContent=`${number.format(result.mapped)} matching locations · ${number.format(result.unmapped)} locations unavailable. ${result.clusters.length?`${number.format(result.visible)} records in this area, shown as aggregate groups. Zoom in for properties.`:`${result.points.length} of ${number.format(result.visible)} records in this area shown.`}${result.truncated?' Zoom in further or use List to browse more.':''}`;
     $('map-error').hidden=true;
   }catch(error){if(error.name!=='AbortError'){$('map-error').textContent=error.message;$('map-error').hidden=false;}}
@@ -71,8 +132,11 @@ function renderMap() {
   }
   propertyMap.invalidateSize({pan:false});
   const key=filterParams().toString();if(key!==mapSelection){mapSelection=key;fitMap();}
-  $('map-legend').replaceChildren(element('strong','Assessed value relative to third-party estimate'));
-  for(const [band,text] of [['low','Below 25%'],['mid','25–<50%'],['high','50–<100%'],['full','100% or more'],['missing','Comparison unavailable']]){const item=element('span');item.append(element('i',null,'legend-dot pin-'+band),document.createTextNode(text));$('map-legend').append(item);}
+  const scale=element('span',null,'map-scale');
+  scale.append(element('span','≤ −100%'),element('span','0%'),element('span','100%'));
+  const missing=element('span');
+  missing.append(element('i',null,'legend-dot pin-missing'),'Comparison unavailable');
+  $('map-legend').replaceChildren(element('strong','Percentage difference (estimate minus assessed, as a share of estimate)'),scale,missing);
   clearTimeout(mapTimer);mapTimer=setTimeout(refreshMap,250);
 }
 
@@ -133,6 +197,8 @@ async function configureRecords(initialSort='assessment-gap') {
 async function init() {
   try {
     data=await api('summary');const m=data.metadata;
+    $('total-assessed').textContent=money(data.totals.assessed_value);
+    $('total-estimated').textContent=money(data.totals.estimated_value);
     $('estimate-count').textContent=number.format(m.with_estimate);$('assessment-count').textContent=number.format(m.with_assessment);
     $('snapshot').textContent=date(m.snapshot_date);
     const coverage=m.coverage,total=Object.values(coverage).reduce((a,b)=>a+b,0);
