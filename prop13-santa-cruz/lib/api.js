@@ -1,4 +1,4 @@
-import {selectRecords, hasLocation, mapBand} from './study.js';
+import {selectRecords, hasLocation, assessedDifferencePercent} from './study.js';
 
 export const PAGE_LIMIT=25;
 const integer=(value,min,max,name)=>{
@@ -20,7 +20,13 @@ const PUBLIC_FIELDS=['record_id','address','city','postal_code','in_santa_cruz_c
 function publicRecord(record){return Object.fromEntries(PUBLIC_FIELDS.filter(key=>Object.hasOwn(record,key)).map(key=>[key,record[key]]));}
 export function createApi(snapshot){
   const records=snapshot.records, byId=new Map(records.map(r=>[r.record_id,r]));
-  const summary={metadata:snapshot.metadata,home_types:[...new Set(records.map(r=>r.home_type).filter(Boolean))].sort()};
+  const totals={assessed_value:0,estimated_value:0};
+  for(const field of Object.keys(totals)){
+    for(const record of records){
+      if(Number.isFinite(record[field]) && record[field]>0)totals[field]+=record[field];
+    }
+  }
+  const summary={totals,metadata:snapshot.metadata,home_types:[...new Set(records.map(r=>r.home_type).filter(Boolean))].sort()};
   return function api(path,params){
     for(const key of params.keys())if(params.getAll(key).length>1)throw new Error('Duplicate parameter');
     if(path==='/api/summary')return summary;
@@ -42,7 +48,7 @@ export function createApi(snapshot){
       const [west,south,east,north]=bbox;
       const visible=located.filter(r=>r.longitude>=west&&r.longitude<=east&&r.latitude>=south&&r.latitude<=north);
       if(visible.length<=PAGE_LIMIT||zoom>=17){
-        return {points:visible.slice(0,PAGE_LIMIT).map(r=>({record_id:r.record_id,latitude:r.latitude,longitude:r.longitude,band:mapBand(r)})),clusters:[],visible:visible.length,mapped:located.length,unmapped:selected.length-located.length,truncated:visible.length>PAGE_LIMIT};
+        return {points:visible.slice(0,PAGE_LIMIT).map(r=>({record_id:r.record_id,latitude:r.latitude,longitude:r.longitude,difference_percent:assessedDifferencePercent(r)})),clusters:[],visible:visible.length,mapped:located.length,unmapped:selected.length-located.length,truncated:visible.length>PAGE_LIMIT};
       }
       const cells=new Map();
       for(const r of visible){

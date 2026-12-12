@@ -194,11 +194,11 @@ collection coverage are reported separately from estimate coverage.
 
 ## Map view
 
-The List / Map buttons share all comparison, address, jurisdiction and property-type
-filters. Map mode is linkable with `layout=map` alongside the existing `view`
-comparison parameter. The map uses locally served Leaflet 1.9.4 and
+The map sits beside the property list on desktop and above it on narrow screens.
+Expand opens a map-only view with the same filters and map center. Back to list
+restores the current page. Link directly to the expanded view with `layout=map`. The map uses locally served Leaflet 1.9.4 and
 Leaflet.markercluster 1.5.3 with OpenStreetMap raster tiles and visible attribution.
-Tiles load only in Map mode for the visible viewport, with normal browser caching.
+Tiles load in both layouts for the visible viewport, with normal browser caching.
 No address searches are sent to a geocoding service. Vendor licenses are served
 alongside the library files in `public/vendor`.
 
@@ -206,8 +206,9 @@ The exporter includes validated latitude/longitude pairs and coordinate provenan
 from existing property records, with a county-area sanity check and recorded city parcel bounding-box centers as a fallback for missing or out-of-area coordinates. The map shows approximate points, not parcel
 boundaries. County-only records without coordinates remain in the list and count
 as unmapped; their locations are never guessed. Clusters show record counts,
-not average tax rates. Individual marker colors show the selected comparison
-ratio, with gray for unavailable estimates. Popup links open the same property
+not average tax rates. Individual markers use a continuous percentage difference scale,
+with gray for unavailable comparisons. Hover, click or tap to open a popup.
+Popup links open the same property
 details as the list. Future data refreshes must preserve coordinate fields and
 report missing-location coverage.
 
@@ -220,7 +221,7 @@ routes return 404. There are no download controls in the public UI.
 
 The API returns at most 25 records per page. Oversized, nonnumeric and duplicate
 page-size parameters are rejected. Summary requests return aggregate statistics
-and ten featured chart records. The map returns up to 64 aggregate groups or
+including separate countywide sums for available assessments and estimates. The map returns up to 64 aggregate groups or
 25 minimal point references for the current viewport; full details are fetched
 one record at a time. API responses use `private, no-store` and have no CORS
 permission. A dedicated Cloudflare rate-limit binding allows 60 API requests per

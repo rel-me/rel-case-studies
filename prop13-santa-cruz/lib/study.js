@@ -45,9 +45,3 @@ export function selectRecords(records, mode = 'all', query = '', type = '', sort
 export function hasLocation(r) {
   return Number.isFinite(r.latitude) && Number.isFinite(r.longitude) && r.latitude>=36.7 && r.latitude<=37.4 && r.longitude>=-122.4 && r.longitude<=-121.5;
 }
-
-export function mapBand(record) {
-  const ratio=assessedRatio(record);
-  if(ratio==null)return 'missing';
-  return ratio<.25?'low':ratio<.5?'mid':ratio<1?'high':'full';
-}

@@ -37,12 +37,18 @@ test('summary contains coverage metadata but no bill or payment data',()=>{
   assert.equal(Object.keys(result.metadata).some(key=>/paid|installment|annual_tax|payment|bill/i.test(key)),false);
 });
 
+test('summary sums all available values independently across pages',()=>{
+  const records=[...snapshot.records,{assessed_value:42},{estimated_value:73}];
+  const result=createApi({metadata:{},records})('/api/summary',new URLSearchParams());
+  assert.deepEqual(result.totals,{assessed_value:17580042,estimated_value:83160073});
+});
+
 test('map serves bounded aggregates or at most 25 sparse property points',()=>{
   const params=new URLSearchParams({view:'assessment',bbox:'-122.4,36.7,-121.5,37.4',zoom:'10'});
   const broad=api('/api/map',params);assert.equal(broad.points.length,0);assert.ok(broad.clusters.length<=64);assert.equal(broad.clusters.reduce((sum,c)=>sum+c.count,0),broad.visible);
   assert.ok(broad.clusters.every(c=>!('address' in c)&&!('record_id' in c)));
   params.set('zoom','19');const close=api('/api/map',params);assert.equal(close.points.length,25);assert.equal(close.truncated,true);
-  assert.deepEqual(Object.keys(close.points[0]).sort(),['band','latitude','longitude','record_id']);
+  assert.deepEqual(Object.keys(close.points[0]).sort(),['difference_percent','latitude','longitude','record_id']);
 });
 
 test('single-record details, no-store responses and request throttling are enforced',async()=>{
@@ -70,8 +76,8 @@ test('property browsing exposes only the two requested values',()=>{
   const params=new URLSearchParams({view:'all',bbox:'-122.04,36.97,-122.02,36.99',zoom:'19',color:'assessment'});
   const assessmentMap=combined('/api/map',params);
   assert.equal(assessmentMap.points.length,3);
-  assert.equal(assessmentMap.points.find(r=>r.record_id===records[1].record_id).band,'mid');
-  assert.equal(assessmentMap.points.find(r=>r.record_id===records[2].record_id).band,'missing');
+  assert.equal(assessmentMap.points.find(r=>r.record_id===records[1].record_id).difference_percent,2/3);
+  assert.equal(assessmentMap.points.find(r=>r.record_id===records[2].record_id).difference_percent,null);
   const detail=combined('/api/record',new URLSearchParams({id:assessmentMap.points[0].record_id}));
   assert.equal(detail.assessed_value,200000);assert.equal(detail.estimated_value,1000000);
   assert.equal(Object.keys(detail).some(key=>/paid|installment|annual_tax|payment|bill/i.test(key)),false);

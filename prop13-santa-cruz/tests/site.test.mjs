@@ -5,7 +5,7 @@ import {createWorker} from '../lib/worker.js';
 import snapshot from './fixtures/snapshot.mjs';
 const worker=createWorker(snapshot);
 const BASE = '/case-studies/prop13-santa-cruz';
-import {selectRecords,assessedDifference,assessedDifferencePercent,assessedRatio,hasLocation,mapBand} from '../lib/study.js';
+import {selectRecords,assessedDifference,assessedDifferencePercent,assessedRatio,hasLocation} from '../lib/study.js';
 
 const data=snapshot;
 
@@ -81,14 +81,20 @@ test('worker serves only allowlisted public study files and guards its route',as
   assert.deepEqual(selectRecords(rows,'assessment').map(r=>r.record_id),['a','c','b']);
 });
 
-test('map excludes absent or invalid locations and classifies the same two values',()=>{
+test('map excludes absent or invalid locations',()=>{
   assert.equal(hasLocation({latitude:null,longitude:null}),false);
   assert.equal(hasLocation({latitude:36.98,longitude:-122.03}),true);
   assert.equal(hasLocation({latitude:136,longitude:-122}),false);
   assert.equal(hasLocation({latitude:44.315987,longitude:-98.43372}),false);
   assert.equal(hasLocation({latitude:36,longitude:Infinity}),false);
-  assert.equal(mapBand({assessed_value:null,estimated_value:100000},'assessment'),'missing');
-  assert.equal(mapBand({assessed_value:250000,estimated_value:1000000}),'mid');
-  assert.equal(mapBand({assessed_value:1000000,estimated_value:1000000}),'full');
   assert.equal(data.records.filter(hasLocation).length,data.metadata.with_location);
+});
+
+test('marker gradient distinguishes nearby values and preserves the sign',async()=>{
+  const {pinColor}=await import('../public/app.js');
+  assert.equal(pinColor(null),null);
+  assert.notEqual(pinColor(.31),pinColor(.32));
+  assert.notEqual(pinColor(-.31),pinColor(.31));
+  assert.equal(pinColor(-2),pinColor(-1));
+  assert.match(pinColor(0),/0%/);
 });

@@ -36,23 +36,84 @@ function mapPopup(r){
   ])popup.append(element('p',text));
   const button=element('button','View property details');button.addEventListener('click',()=>openRecord(r));popup.append(button);return popup;
 }
+export function pinColor(value){
+  if(!Number.isFinite(value))return null;
+  const end=value<0?'--negative':'--positive';
+  return `color-mix(in srgb, var(--zero), var(${end}) ${Math.min(1,Math.abs(value))*100}%)`;
+}
+
+function propertyMarker(point){
+  const L=window.L, color=pinColor(point.difference_percent);
+  const marker=L.marker([point.latitude,point.longitude],{
+    icon:L.divIcon({className:'property-pin pin-missing',html:'',iconSize:[14,14]})
+  });
+  marker.on('add',()=>{
+    const pin=marker.getElement();
+    pin.setAttribute('aria-label','View property record');
+    if(color)pin.style.backgroundColor=color;
+  });
+
+  // Keep the map still while browsing. A pan would reload the visible markers.
+  const popup=L.popup({autoPan:false,offset:[0,-7]}).setLatLng(marker.getLatLng());
+  let openTimer,closeTimer,pinned=false,record;
+  function stay(){clearTimeout(closeTimer);}
+  function leave(){
+    clearTimeout(openTimer);
+    if(!pinned)closeTimer=setTimeout(()=>popup.close(),250);
+  }
+  function reset(){
+    clearTimeout(openTimer);
+    stay();
+    pinned=false;
+  }
+  popup.on('remove',reset);
+  marker.on('remove',()=>{reset();popup.close();});
+  async function show(){
+    if(popup.isOpen())return;
+    popup.setContent('Loading property…').openOn(propertyMap);
+    const box=popup.getElement();
+    box.style.translate='none';
+    box.onmouseenter=stay;
+    box.onmouseleave=leave;
+    const controller=new AbortController();
+    const cancel=()=>controller.abort();
+    popup.once('remove',cancel);
+    try{
+      record??=await api('record',new URLSearchParams({id:point.record_id}),controller.signal);
+      if(controller.signal.aborted)return;
+      popup.setContent(mapPopup(record));
+    }catch(error){
+      if(controller.signal.aborted)return;
+      popup.setContent(element('p',error.message));
+    }finally{
+      popup.off('remove',cancel);
+    }
+    // Keep the content reachable at the edges without moving the pin.
+    const bounds=propertyMap.getContainer().getBoundingClientRect();
+    const rect=box.getBoundingClientRect();
+    const dx=Math.max(bounds.left+4-rect.left,Math.min(0,bounds.right-4-rect.right));
+    const dy=Math.max(0,bounds.top+4-rect.top);
+    box.style.translate=`${dx}px ${dy}px`;
+  }
+  marker.on('mouseover',()=>{stay();openTimer=setTimeout(show,120);});
+  marker.on('mouseout',leave);
+  marker.on('click',()=>{reset();pinned=true;show();});
+  return marker;
+}
 async function refreshMap(){
-  if(layout!=='map'||!propertyMap)return;
+  if(!propertyMap)return;
   mapAbort?.abort();mapAbort=new AbortController();const signal=mapAbort.signal;
   const b=propertyMap.getBounds(),params=filterParams();
   params.set('bbox',[Math.max(-180,b.getWest()),Math.max(-90,b.getSouth()),Math.min(180,b.getEast()),Math.min(90,b.getNorth())].join(','));params.set('zoom',Math.min(19,Math.max(0,Math.round(propertyMap.getZoom()))));
   try{
-    const result=await api('map',params,signal);if(signal.aborted||layout!=='map')return;
+    const result=await api('map',params,signal);if(signal.aborted)return;
     propertyMarkers.clearLayers();serverClusters.clearLayers();
     const L=window.L;
     for(const group of result.clusters){
       const marker=L.marker([group.latitude,group.longitude],{title:`${group.count} records; zoom in`,alt:`${group.count} records; zoom in`,icon:L.divIcon({html:String(group.count),className:'map-cluster',iconSize:[42,42]})});
       marker.on('click',()=>propertyMap.fitBounds(group.bounds,{padding:[35,35],maxZoom:19}));serverClusters.addLayer(marker);
     }
-    for(const point of result.points){
-      const marker=L.marker([point.latitude,point.longitude],{title:'View property record',alt:'View property record',icon:L.divIcon({className:'property-pin pin-'+point.band,html:'',iconSize:[14,14]})});
-      marker.on('click',async()=>{try{const r=await api('record',new URLSearchParams({id:point.record_id}));marker.bindPopup(mapPopup(r)).openPopup();}catch(error){$('map-error').textContent=error.message;$('map-error').hidden=false;}});propertyMarkers.addLayer(marker);
-    }
+    for(const point of result.points)propertyMarkers.addLayer(propertyMarker(point));
     $('map-status').textContent=`${number.format(result.mapped)} matching locations · ${number.format(result.unmapped)} locations unavailable. ${result.clusters.length?`${number.format(result.visible)} records in this area, shown as aggregate groups. Zoom in for properties.`:`${result.points.length} of ${number.format(result.visible)} records in this area shown.`}${result.truncated?' Zoom in further or use List to browse more.':''}`;
     $('map-error').hidden=true;
   }catch(error){if(error.name!=='AbortError'){$('map-error').textContent=error.message;$('map-error').hidden=false;}}
@@ -69,18 +130,31 @@ function renderMap() {
     serverClusters=L.featureGroup().addTo(propertyMap);
     propertyMap.on('moveend',()=>{clearTimeout(mapTimer);mapTimer=setTimeout(refreshMap,250);});
   }
-  propertyMap.invalidateSize({pan:false});
+  propertyMap.invalidateSize();
   const key=filterParams().toString();if(key!==mapSelection){mapSelection=key;fitMap();}
-  $('map-legend').replaceChildren(element('strong','Assessed value relative to third-party estimate'));
-  for(const [band,text] of [['low','Below 25%'],['mid','25–<50%'],['high','50–<100%'],['full','100% or more'],['missing','Comparison unavailable']]){const item=element('span');item.append(element('i',null,'legend-dot pin-'+band),document.createTextNode(text));$('map-legend').append(item);}
+  const scale=element('span',null,'map-scale');
+  scale.append(element('span','≤ −100%'),element('span','0%'),element('span','100%'));
+  const missing=element('span');
+  missing.append(element('i',null,'legend-dot pin-missing'),'Comparison unavailable');
+  $('map-legend').replaceChildren(element('strong','Percentage difference (estimate minus assessed, as a share of estimate)'),scale,missing);
   clearTimeout(mapTimer);mapTimer=setTimeout(refreshMap,250);
 }
 
 function setLayout(next) {
   layout=next==='map'?'map':'list';
-  $('list-view').setAttribute('aria-pressed',String(layout==='list'));$('map-view').setAttribute('aria-pressed',String(layout==='map'));
-  $('list-panel').hidden=layout!=='list';$('map-panel').hidden=layout!=='map';
-  if(layout==='map')renderMap();else{mapAbort?.abort();clearTimeout(mapTimer);}saveFilters();
+  const expanded=layout==='map';
+  $('results').classList.toggle('expanded',expanded);
+  $('list-panel').hidden=expanded;
+  $('toggle-map').textContent=expanded?'Back to list':'Expand';
+  $('toggle-map').setAttribute('aria-expanded',String(expanded));
+}
+
+function toggleMap(){
+  setLayout(layout==='map'?'list':'map');
+  propertyMap?.closePopup();
+  propertyMap?.invalidateSize();
+  saveFilters();
+  $('results').scrollIntoView({block:'start'});
 }
 
 function openRecord(r) {
@@ -117,7 +191,7 @@ async function renderRows() {
   }
   $('empty').hidden=filtered.length!==0;$('previous').disabled=page===1;$('next').disabled=page===pages;
   $('page-label').textContent=`Page ${page} of ${number.format(pages)} · ${PAGE_SIZE} records per page`;
-  saveFilters();if(layout==='map')renderMap();
+  saveFilters();renderMap();
 }
 
 async function configureRecords(initialSort='assessment-gap') {
@@ -133,6 +207,8 @@ async function configureRecords(initialSort='assessment-gap') {
 async function init() {
   try {
     data=await api('summary');const m=data.metadata;
+    $('total-assessed').textContent=money(data.totals.assessed_value);
+    $('total-estimated').textContent=money(data.totals.estimated_value);
     $('estimate-count').textContent=number.format(m.with_estimate);$('assessment-count').textContent=number.format(m.with_assessment);
     $('snapshot').textContent=date(m.snapshot_date);
     const coverage=m.coverage,total=Object.values(coverage).reduce((a,b)=>a+b,0);
@@ -143,9 +219,10 @@ async function init() {
     const params=new URLSearchParams(location.search);if(['city','outside','unknown'].includes(params.get('location')))$('location').value=params.get('location');$('search').value=params.get('q')||'';if(types.includes(params.get('type')))$('home-type').value=params.get('type');
     const legacySort=params.get('sort');
     const initialSort=legacySort==='rate'?'assessment-percent-gap':legacySort==='assessment-rate'?'assessment-percent-gap':legacySort?.startsWith('tax-')?'assessment-gap':legacySort||'assessment-gap';
-    await configureRecords(initialSort);
-    $('list-view').addEventListener('click',()=>setLayout('list'));$('map-view').addEventListener('click',()=>setLayout('map'));$('fit-map').addEventListener('click',fitMap);
     setLayout(params.get('layout'));
+    await configureRecords(initialSort);
+    $('toggle-map').addEventListener('click',toggleMap);
+    $('fit-map').addEventListener('click',fitMap);
     $('search').addEventListener('input',()=>{page=1;clearTimeout(searchTimer);searchTimer=setTimeout(renderRows,300);});
     for(const id of ['home-type','sort','location'])$(id).addEventListener('change',()=>{page=1;renderRows();});
     $('previous').addEventListener('click',()=>{page--;renderRows();});$('next').addEventListener('click',()=>{page++;renderRows();});
