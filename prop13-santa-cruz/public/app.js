@@ -101,12 +101,12 @@ function propertyMarker(point){
   return marker;
 }
 async function refreshMap(){
-  if(layout!=='map'||!propertyMap)return;
+  if(!propertyMap)return;
   mapAbort?.abort();mapAbort=new AbortController();const signal=mapAbort.signal;
   const b=propertyMap.getBounds(),params=filterParams();
   params.set('bbox',[Math.max(-180,b.getWest()),Math.max(-90,b.getSouth()),Math.min(180,b.getEast()),Math.min(90,b.getNorth())].join(','));params.set('zoom',Math.min(19,Math.max(0,Math.round(propertyMap.getZoom()))));
   try{
-    const result=await api('map',params,signal);if(signal.aborted||layout!=='map')return;
+    const result=await api('map',params,signal);if(signal.aborted)return;
     propertyMarkers.clearLayers();serverClusters.clearLayers();
     const L=window.L;
     for(const group of result.clusters){
@@ -130,7 +130,7 @@ function renderMap() {
     serverClusters=L.featureGroup().addTo(propertyMap);
     propertyMap.on('moveend',()=>{clearTimeout(mapTimer);mapTimer=setTimeout(refreshMap,250);});
   }
-  propertyMap.invalidateSize({pan:false});
+  propertyMap.invalidateSize();
   const key=filterParams().toString();if(key!==mapSelection){mapSelection=key;fitMap();}
   const scale=element('span',null,'map-scale');
   scale.append(element('span','≤ −100%'),element('span','0%'),element('span','100%'));
@@ -142,9 +142,19 @@ function renderMap() {
 
 function setLayout(next) {
   layout=next==='map'?'map':'list';
-  $('list-view').setAttribute('aria-pressed',String(layout==='list'));$('map-view').setAttribute('aria-pressed',String(layout==='map'));
-  $('list-panel').hidden=layout!=='list';$('map-panel').hidden=layout!=='map';
-  if(layout==='map')renderMap();else{mapAbort?.abort();clearTimeout(mapTimer);}saveFilters();
+  const expanded=layout==='map';
+  $('results').classList.toggle('expanded',expanded);
+  $('list-panel').hidden=expanded;
+  $('toggle-map').textContent=expanded?'Back to list':'Expand';
+  $('toggle-map').setAttribute('aria-expanded',String(expanded));
+}
+
+function toggleMap(){
+  setLayout(layout==='map'?'list':'map');
+  propertyMap?.closePopup();
+  propertyMap?.invalidateSize();
+  saveFilters();
+  $('results').scrollIntoView({block:'start'});
 }
 
 function openRecord(r) {
@@ -181,7 +191,7 @@ async function renderRows() {
   }
   $('empty').hidden=filtered.length!==0;$('previous').disabled=page===1;$('next').disabled=page===pages;
   $('page-label').textContent=`Page ${page} of ${number.format(pages)} · ${PAGE_SIZE} records per page`;
-  saveFilters();if(layout==='map')renderMap();
+  saveFilters();renderMap();
 }
 
 async function configureRecords(initialSort='assessment-gap') {
@@ -209,9 +219,10 @@ async function init() {
     const params=new URLSearchParams(location.search);if(['city','outside','unknown'].includes(params.get('location')))$('location').value=params.get('location');$('search').value=params.get('q')||'';if(types.includes(params.get('type')))$('home-type').value=params.get('type');
     const legacySort=params.get('sort');
     const initialSort=legacySort==='rate'?'assessment-percent-gap':legacySort==='assessment-rate'?'assessment-percent-gap':legacySort?.startsWith('tax-')?'assessment-gap':legacySort||'assessment-gap';
-    await configureRecords(initialSort);
-    $('list-view').addEventListener('click',()=>setLayout('list'));$('map-view').addEventListener('click',()=>setLayout('map'));$('fit-map').addEventListener('click',fitMap);
     setLayout(params.get('layout'));
+    await configureRecords(initialSort);
+    $('toggle-map').addEventListener('click',toggleMap);
+    $('fit-map').addEventListener('click',fitMap);
     $('search').addEventListener('input',()=>{page=1;clearTimeout(searchTimer);searchTimer=setTimeout(renderRows,300);});
     for(const id of ['home-type','sort','location'])$(id).addEventListener('change',()=>{page=1;renderRows();});
     $('previous').addEventListener('click',()=>{page--;renderRows();});$('next').addEventListener('click',()=>{page++;renderRows();});

@@ -194,11 +194,11 @@ collection coverage are reported separately from estimate coverage.
 
 ## Map view
 
-The List / Map buttons share all comparison, address, jurisdiction and property-type
-filters. Map mode is linkable with `layout=map` alongside the existing `view`
-comparison parameter. The map uses locally served Leaflet 1.9.4 and
+The map sits beside the property list on desktop and above it on narrow screens.
+Expand opens a map-only view with the same filters and map center. Back to list
+restores the current page. Link directly to the expanded view with `layout=map`. The map uses locally served Leaflet 1.9.4 and
 Leaflet.markercluster 1.5.3 with OpenStreetMap raster tiles and visible attribution.
-Tiles load only in Map mode for the visible viewport, with normal browser caching.
+Tiles load in both layouts for the visible viewport, with normal browser caching.
 No address searches are sent to a geocoding service. Vendor licenses are served
 alongside the library files in `public/vendor`.
 
