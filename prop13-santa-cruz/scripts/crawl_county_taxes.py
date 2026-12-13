@@ -55,10 +55,26 @@ async def ensure_session(args):
 
 TAX_SESSION_NAME = 'Santa Cruz county tax crawl'
 RELOAD_STOP = 'REL configuration reload could not be recovered; queue retained'
+STARTUP_RECOVERY_STOP = 'REL browser startup could not be recovered; queue retained'
+REATTACH_AFTER_FAILURES = 3
+
+
+def retry_delay(consecutive_failures):
+    return min(100, 10 * 2 ** min(consecutive_failures, 4))
 
 
 class ConfigurationRecoveryFailed(RuntimeError):
     pass
+
+
+class StartupRecoveryFailed(ConfigurationRecoveryFailed):
+    pass
+
+
+def is_local_browser_startup_failure(error):
+    return (getattr(error, 'id', None) == 'BROWSER_UNAVAILABLE'
+            and 'embedded chromium did not create a browser within 10 seconds' in str(error).casefold()
+            and not county_access_restricted(error))
 
 
 def needs_configuration_reload(error):
@@ -515,8 +531,8 @@ async def crawl(args, db):
     failures=progress.get('consecutive_failures',0)
     replacements = progress.get('consecutive_session_replacements', 0)
     limit=getattr(args,'max_consecutive_failures',10)
-    if progress.get('stop_reason') == RELOAD_STOP:
-        print(RELOAD_STOP, flush=True)
+    if progress.get('stop_reason') in (RELOAD_STOP, STARTUP_RECOVERY_STOP):
+        print(progress['stop_reason'], flush=True)
         return 2
     if failures>limit:
         print('Consecutive failure limit already reached; explicit continuation required',flush=True)
@@ -556,6 +572,26 @@ async def crawl(args, db):
                         stop_reason=reason, updated_at=datetime.now(timezone.utc).isoformat())
         temporary=progress_path.with_suffix('.tmp')
         temporary.write_text(json.dumps(progress,indent=2)+'\n');temporary.replace(progress_path)
+
+    async def reattach_session():
+        nonlocal browser, page
+        attached = await playwright.chromium.launch(session_id=session,rel_base_url=args.base_url)
+        attached_page = await attached.new_page()
+        await browser.close()
+        browser, page = attached, attached_page
+
+    async def replace_session(reason, failure_type):
+        nonlocal replacements, session
+        replacements += 1
+        save_progress()
+        print(json.dumps({'recovery':reason}),flush=True)
+        try:
+            session = await replace_tax_session(args, session)
+            await reattach_session()
+        except Exception as error:
+            raise failure_type(str(error)) from error
+        print(json.dumps({'session':session,'recovery':'Using replacement tax Session'}),flush=True)
+
     def record_error(context, error, terminal):
         apn = context.request.user_data['apn']
         with db:
@@ -667,6 +703,8 @@ async def crawl(args, db):
             db.execute("UPDATE county_tax_targets SET status='complete',captured_at=?,error=NULL WHERE apn=?",(datetime.now(timezone.utc).isoformat(),apn))
         failures = 0
         replacements = 0
+        progress.pop('session_reattached', None)
+        progress.pop('consecutive_rel_startup_failures', None)
         save_progress()
         print(json.dumps({'parcel':apn,'bills':len(bills),**summary(db)}),flush=True)
         # Add modest jitter between parcels in addition to the crawl-wide rate cap.
@@ -675,43 +713,56 @@ async def crawl(args, db):
     @crawler.router.default_handler
     async def handle(context):
         try:
-            await process_parcel(context)
-        except Exception as error:
-            async def replace_session():
-                nonlocal replacements, session, browser, page
-                # Keep REL recovery independent of Crawlee's ordinary parcel retry.
-                replacements += 1
+            startup_failures = progress.get('consecutive_rel_startup_failures', 0)
+            replace = min(failures, startup_failures) >= REATTACH_AFTER_FAILURES and not replacements
+            refresh = failures >= REATTACH_AFTER_FAILURES and not progress.get('session_reattached')
+            if replace:
+                progress['session_reattached'] = True
+                await replace_session('Replacing tax Session after repeated REL browser startup failures',
+                                      StartupRecoveryFailed)
+            elif refresh:
+                progress['session_reattached'] = True
                 save_progress()
-                print(json.dumps({'recovery': 'Replacing tax Session after REL requested a reload'}), flush=True)
-                try:
-                    session = await replace_tax_session(args, session)
-                    await browser.close()
-                    browser = await playwright.chromium.launch(session_id=session, rel_base_url=args.base_url)
-                    page = await browser.new_page()
-                except Exception as replacement_error:
-                    raise ConfigurationRecoveryFailed(str(replacement_error)) from replacement_error
-                print(json.dumps({'session': session, 'recovery': 'Retrying parcel with replacement tax Session'}), flush=True)
+                print(json.dumps({'recovery':'Reattaching the same REL tax Session and reloading the county search form',
+                                  'consecutive_failures':failures}),flush=True)
+                await reattach_session()
+            await process_parcel(context, force_reload=replace or refresh)
+        except StartupRecoveryFailed:
+            context.request.no_retry = True
+            raise
+        except Exception as error:
+            async def replace_for_configuration_reload():
+                # Keep REL recovery independent of Crawlee's ordinary parcel retry.
+                await replace_session('Replacing tax Session after REL requested a reload',
+                                      ConfigurationRecoveryFailed)
 
-            await recover_parcel_after_reload(context, error, replacements, replace_session,
+            await recover_parcel_after_reload(context, error, replacements, replace_for_configuration_reload,
                                               process_parcel, record_error)
 
     @crawler.error_handler
     async def retry(context,error):
         record_error(context,error,False)
         context.request.forefront = True
-        await asyncio.sleep(10)
+        delay = retry_delay(failures)
+        print(json.dumps({'retry_delay_seconds':delay,'consecutive_failures':failures}),flush=True)
+        await asyncio.sleep(delay)
 
     @crawler.failed_request_handler
     async def failed(context,error):
         nonlocal failures
         record_error(context,error,True)
         failures += 1
+        if is_local_browser_startup_failure(error):
+            progress['consecutive_rel_startup_failures'] = progress.get('consecutive_rel_startup_failures', 0) + 1
+        else:
+            progress.pop('consecutive_rel_startup_failures', None)
         status = county_error_status(error)
         blocked = county_access_restricted(error)
         state = 'blocked' if blocked else 'skipped' if status==404 else 'failed'
         with db:
             db.execute('UPDATE county_tax_targets SET status=?,error=? WHERE apn=?',(state,str(error),context.request.user_data['apn']))
         reason=('Access restriction; queue retained' if blocked else
+                STARTUP_RECOVERY_STOP if isinstance(error, StartupRecoveryFailed) else
                 RELOAD_STOP if needs_configuration_reload(error) or isinstance(error, ConfigurationRecoveryFailed) else
                 f'More than {limit} consecutive failures; queue retained' if failures>limit else None)
         save_progress(reason)

@@ -17,6 +17,10 @@ def bill(year,paid,amount='4,233.72',kind='Annual Tax Bill'):
 
 
 class CountyTaxTests(unittest.TestCase):
+    def test_retry_delay_doubles_until_100_seconds(self):
+        self.assertEqual([county.retry_delay(failures) for failures in range(11)],
+                         [10,20,40,80,100,100,100,100,100,100,100])
+
     def setUp(self):
         self.header='<table class="paddedtable"><tr><td>Parcel/Account #</td><td>009-123-26</td><td>Situs Address</td><td>992 PROSPECT HEIGHTS</td></tr></table>'
 
@@ -387,6 +391,20 @@ class CountyProjectCheckpointTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ConfigurationReloadTests(unittest.IsolatedAsyncioTestCase):
+    def test_only_confirmed_local_startup_failures_qualify_for_replacement(self):
+        class BrowserUnavailable(RuntimeError):
+            id = 'BROWSER_UNAVAILABLE'
+            details = {}
+
+        message = 'Embedded Chromium did not create a browser within 10 seconds.'
+        self.assertTrue(county.is_local_browser_startup_failure(BrowserUnavailable(message)))
+        self.assertFalse(county.is_local_browser_startup_failure(RuntimeError(message)))
+        self.assertFalse(county.is_local_browser_startup_failure(
+            BrowserUnavailable('Timed out waiting for embedded Chromium after 20.0 seconds')))
+        denied = BrowserUnavailable(message)
+        denied.details = {'target_http_status': 429}
+        self.assertFalse(county.is_local_browser_startup_failure(denied))
+
     def test_reload_detection_requires_the_specific_rel_error(self):
         message = 'BROWSER_UNAVAILABLE: Browser configuration changed. Choose Reload in REL to apply it before continuing automation.'
         class RpcError(RuntimeError):
