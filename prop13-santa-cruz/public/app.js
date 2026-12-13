@@ -340,6 +340,7 @@ async function init() {
     data=await api('summary');const m=data.metadata;
     $('total-assessed').textContent=money(data.totals.assessed_value);
     $('total-estimated').textContent=money(data.totals.estimated_value);
+    $('total-matched').textContent=number.format(data.totals.matched_count);
     $('estimate-count').textContent=number.format(m.with_estimate);$('assessment-count').textContent=number.format(m.with_assessment);
     $('snapshot').textContent=date(m.snapshot_date);
     const coverage=m.coverage,total=Object.values(coverage).reduce((a,b)=>a+b,0);

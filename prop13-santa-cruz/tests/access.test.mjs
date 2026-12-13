@@ -37,10 +37,10 @@ test('summary contains coverage metadata but no bill or payment data',()=>{
   assert.equal(Object.keys(result.metadata).some(key=>/paid|installment|annual_tax|payment|bill/i.test(key)),false);
 });
 
-test('summary sums all available values independently across pages',()=>{
-  const records=[...snapshot.records,{assessed_value:42},{estimated_value:73}];
+test('summary sums and counts properties with both values across pages',()=>{
+  const records=[...snapshot.records,{assessed_value:42},{estimated_value:73},{assessed_value:15,estimated_value:0}];
   const result=createApi({metadata:{},records})('/api/summary',new URLSearchParams());
-  assert.deepEqual(result.totals,{assessed_value:17580042,estimated_value:83160073});
+  assert.deepEqual(result.totals,{assessed_value:17580000,estimated_value:83160000,matched_count:80});
 });
 
 test('map serves bounded aggregates or at most 25 sparse property points',()=>{
