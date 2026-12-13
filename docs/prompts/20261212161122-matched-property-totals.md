@@ -7,3 +7,11 @@
 ## Delegated prompt (GPT-6 Luna)
 
 Monitor the pull request for codex/gabriel/matched-property-totals in rel-me/rel-case-studies. Fix CI failures, commit and push fixes, and verify the latest head. Report checks and mergeability. Do not merge or deploy.
+
+## Follow-up user request
+
+> abbreviate and then show the difference and then say of property tax lost per year based on the percentage of the current property tax rate (in the stats section)
+
+## Follow-up delegated prompt (GPT-6 Luna)
+
+Recheck PR #36 after the annual property tax estimate update. Monitor checks through completion, fix any CI failures on the branch, and verify the latest head. Do not merge or deploy.
