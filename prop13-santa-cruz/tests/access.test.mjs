@@ -48,7 +48,45 @@ test('map serves bounded aggregates or at most 25 sparse property points',()=>{
   const broad=api('/api/map',params);assert.equal(broad.points.length,0);assert.ok(broad.clusters.length<=64);assert.equal(broad.clusters.reduce((sum,c)=>sum+c.count,0),broad.visible);
   assert.ok(broad.clusters.every(c=>!('address' in c)&&!('record_id' in c)));
   params.set('zoom','19');const close=api('/api/map',params);assert.equal(close.points.length,25);assert.equal(close.truncated,true);
-  assert.deepEqual(Object.keys(close.points[0]).sort(),['difference_percent','latitude','longitude','record_id']);
+  assert.deepEqual(Object.keys(close.points[0]).sort(),['band','gap','latitude','longitude','record_id']);
+});
+
+test('map cluster averages exclude properties without comparisons',()=>{
+  const records=Array.from({length:26},(_,index)=>({
+    record_id:String(index),estimated_value:100,assessed_value:[10,70,130,190][index]??null,
+    latitude:36.98,longitude:-122.03
+  }));
+  const clustered=createApi({metadata:{},records})('/api/map',
+    new URLSearchParams({bbox:'-122.4,36.7,-121.5,37.4',zoom:'10'}));
+  assert.equal(clustered.clusters.length,1);
+  assert.equal(clustered.clusters[0].count,26);
+  assert.ok(Math.abs(clustered.clusters[0].gap-.6)<1e-10);
+});
+
+test('neighborhood selections filter both views and preserve an empty selection', async()=>{
+  const records=[
+    {city:'Santa Cruz',postal_code:'95062',in_santa_cruz_city:true},
+    {city:'Santa Cruz',postal_code:'95062',in_santa_cruz_city:false},
+    {city:'Santa Cruz',postal_code:'95062',municipality:'City of Capitola',in_santa_cruz_city:false},
+    {city:'SOQUEL',postal_code:'95073'},
+    {city:'Aptos',postal_code:'95003'}
+  ].map((record,index)=>({...record,record_id:String(index).repeat(14),
+                          estimated_value:900000,latitude:36.98,longitude:-121.95}));
+  const neighborhoods=createApi({metadata:{},records});
+  const defaults=neighborhoods('/api/summary',new URLSearchParams()).areas
+    .filter(area=>area.selected).map(area=>area.id);
+  assert.deepEqual(defaults,['santa-cruz-city','live-oak','capitola','soquel']);
+  const params=new URLSearchParams({areas:defaults.join(','),bbox:'-122.4,36.7,-121.5,37.4',zoom:'19'});
+  for(const [areas,indices] of [[defaults.join(','),[0,1,2,3]],['capitola,soquel',[2,3]],['aptos',[4]],['',[]]]){
+    params.set('areas',areas);
+    assert.deepEqual(neighborhoods('/api/records',params).records.map(record=>Number(record.record_id[0])),indices);
+    assert.deepEqual(neighborhoods('/api/map',params).points.map(point=>Number(point.record_id[0])),indices);
+  }
+  params.set('areas','live-oak,capitola');
+  params.set('q','95062');
+  assert.equal(neighborhoods('/api/records',params).total,2);
+  const invalid=await worker.fetch(new Request(BASE+'/api/records?areas=elsewhere'),allowed);
+  assert.equal(invalid.status,400);
 });
 
 test('single-record details, no-store responses and request throttling are enforced',async()=>{
@@ -60,10 +98,31 @@ test('single-record details, no-store responses and request throttling are enfor
   assert.equal((await worker.fetch(new Request(BASE+'/api/record?id=bad'),allowed)).status,400);
 });
 
+test('every table column sorts in both directions with missing values last',async()=>{
+  const sortable=createApi({metadata:{},records:[
+    {record_id:'a',address:'10 Main',estimated_value:200,assessed_value:150},
+    {record_id:'b',address:'2 Main',estimated_value:100,assessed_value:25},
+    {record_id:'c',address:'30 Main',estimated_value:null,assessed_value:100},
+    {record_id:'d',address:'40 Main',estimated_value:300,assessed_value:null}
+  ]});
+  const expected={
+    address:['bacd','dcab'],estimate:['badc','dabc'],assessment:['bcad','acbd'],
+    'assessment-gap':['abcd','bacd'],'assessment-percent-gap':['abcd','bacd']
+  };
+  for(const [sort,[asc,desc]] of Object.entries(expected)){
+    for(const [direction,ids] of [['asc',asc],['desc',desc]]){
+      const page=sortable('/api/records',new URLSearchParams({sort,direction}));
+      assert.equal(page.records.map(record=>record.record_id).join(''),ids,sort+' '+direction);
+    }
+  }
+  const invalid=await worker.fetch(new Request(BASE+'/api/records?direction=sideways'),allowed);
+  assert.equal(invalid.status,400);
+});
+
 
 test('property browsing exposes only the two requested values',()=>{
   const records=[
-    {record_id:'aaaaaaaaaaaaaa',address:'1 Example',estimated_value:1000000,assessed_value:200000,annual_tax:3000,annual_paid:3000,assessment_gap:800000,benchmark_gap:7000,assessment_ratio:.2,effective_tax_rate:.003,latitude:36.98,longitude:-122.03},
+    {record_id:'aaaaaaaaaaaaaa',address:'1 Example',parcel_number:'00114135',estimated_value:1000000,assessed_value:200000,annual_tax:3000,annual_paid:3000,assessment_gap:800000,benchmark_gap:7000,assessment_ratio:.2,effective_tax_rate:.003,latitude:36.98,longitude:-122.03},
     {record_id:'bbbbbbbbbbbbbb',address:'2 Example',estimated_value:900000,assessed_value:300000,annual_tax:null,annual_paid:null,assessment_gap:600000,benchmark_gap:null,assessment_ratio:1/3,effective_tax_rate:null,latitude:36.981,longitude:-122.031},
     {record_id:'cccccccccccccc',address:'3 Example',estimated_value:800000,assessed_value:null,annual_tax:5000,annual_paid:null,assessment_gap:null,benchmark_gap:3000,assessment_ratio:null,effective_tax_rate:.00625,latitude:36.982,longitude:-122.032}
   ];
@@ -72,13 +131,18 @@ test('property browsing exposes only the two requested values',()=>{
   assert.equal(page.total,3);assert.equal(new Set(page.records.map(r=>r.record_id)).size,3);
   assert.deepEqual(page.records.map(r=>r.address),['1 Example','2 Example','3 Example']);
   assert.equal(page.records[0].estimated_value,1000000);assert.equal(page.records[0].assessed_value,200000);
+  assert.equal(page.records[0].parcel_number,'00114135');
   assert.equal(Object.keys(page.records[0]).some(key=>/paid|installment|annual_tax|payment|bill/i.test(key)),false);
   const params=new URLSearchParams({view:'all',bbox:'-122.04,36.97,-122.02,36.99',zoom:'19',color:'assessment'});
   const assessmentMap=combined('/api/map',params);
   assert.equal(assessmentMap.points.length,3);
-  assert.equal(assessmentMap.points.find(r=>r.record_id===records[1].record_id).difference_percent,2/3);
-  assert.equal(assessmentMap.points.find(r=>r.record_id===records[2].record_id).difference_percent,null);
+  assert.equal(assessmentMap.points.find(r=>r.record_id===records[1].record_id).gap,2/3);
+  assert.equal(assessmentMap.points.find(r=>r.record_id===records[2].record_id).gap,null);
+  assert.equal(assessmentMap.points.find(r=>r.record_id===records[1].record_id).band,'medium');
+  assert.equal(assessmentMap.points.find(r=>r.record_id===records[2].record_id).band,'missing');
   const detail=combined('/api/record',new URLSearchParams({id:assessmentMap.points[0].record_id}));
+  assert.equal(detail.parcel_number,'00114135');
+  assert.ok(assessmentMap.points.every(point=>!('parcel_number' in point)));
   assert.equal(detail.assessed_value,200000);assert.equal(detail.estimated_value,1000000);
   assert.equal(Object.keys(detail).some(key=>/paid|installment|annual_tax|payment|bill/i.test(key)),false);
   const byPercent=combined('/api/records',new URLSearchParams({view:'all',sort:'assessment-percent-gap'}));

@@ -1,6 +1,6 @@
 import {createApi} from './api.js';
 const BASE = '/case-studies/prop13-santa-cruz';
-const ALLOWED = new Set(['/index.html', '/style.css', '/app.js', '/social.svg', '/rel-logo.png', '/vendor/leaflet.js', '/vendor/leaflet.css', '/vendor/leaflet.markercluster.js', '/vendor/MarkerCluster.css', '/vendor/leaflet-LICENSE.txt', '/vendor/markercluster-LICENSE.txt']);
+const ALLOWED = new Set(['/index.html', '/style.css', '/app.js', '/map-colors.js', '/social.svg', '/rel-logo.png', '/vendor/leaflet.js', '/vendor/leaflet.css', '/vendor/leaflet.markercluster.js', '/vendor/MarkerCluster.css', '/vendor/leaflet-LICENSE.txt', '/vendor/markercluster-LICENSE.txt']);
 const API_PATHS=new Set(['/api/summary','/api/records','/api/record','/api/map']);
 function json(value,status=200,extra={}){
   return Response.json(value,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin','X-Robots-Tag':'noindex, nofollow, noarchive',...extra}});
