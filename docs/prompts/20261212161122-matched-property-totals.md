@@ -23,3 +23,11 @@ Recheck PR #36 after the annual property tax estimate update. Monitor checks thr
 ## Merge follow-up delegated prompt (GPT-6 Luna)
 
 Verify PR #36 after retargeting it to main. Monitor the latest head through completion, fix any CI failures, and report mergeability. Do not merge or deploy.
+
+## Label follow-up
+
+> "Properties with both values" is dumb way to put it... just say Total properties
+
+## Label follow-up delegated prompt (GPT-6 Luna)
+
+Monitor the PR for codex/gabriel/total-properties-label in rel-me/rel-case-studies. Fix any CI failures, push fixes, and verify the latest head. Do not merge or deploy.
