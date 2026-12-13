@@ -9,6 +9,10 @@ const SORT_LABELS = {
 };
 const number = new Intl.NumberFormat('en-US');
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+const compactCurrency = new Intl.NumberFormat('en-US', {
+  style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 2
+});
+const BASE_PROPERTY_TAX_RATE = 0.01;
 const money = v => v == null ? 'Not available' : currency.format(v);
 const difference = r => Number.isFinite(r.estimated_value) && r.estimated_value > 0 && Number.isFinite(r.assessed_value) && r.assessed_value > 0 ? r.estimated_value-r.assessed_value : null;
 const differencePercent = r => difference(r)==null ? null : difference(r)/r.estimated_value;
@@ -338,8 +342,19 @@ async function configureRecords(initialSort='assessment-gap',initialDirection) {
 async function init() {
   try {
     data=await api('summary');const m=data.metadata;
-    $('total-assessed').textContent=money(data.totals.assessed_value);
-    $('total-estimated').textContent=money(data.totals.estimated_value);
+    const {assessed_value, estimated_value, matched_count} = data.totals;
+    const valueDifference = estimated_value - assessed_value;
+    for (const [id, value] of [
+      ['total-assessed', assessed_value],
+      ['total-estimated', estimated_value],
+      ['total-difference', valueDifference],
+      ['annual-tax-gap', valueDifference * BASE_PROPERTY_TAX_RATE]
+    ]) {
+      $(id).textContent = compactCurrency.format(value);
+      $(id).title = money(value);
+    }
+    $('total-matched').textContent = number.format(matched_count);
+    $('base-tax-rate').textContent = percent(BASE_PROPERTY_TAX_RATE);
     $('estimate-count').textContent=number.format(m.with_estimate);$('assessment-count').textContent=number.format(m.with_assessment);
     $('snapshot').textContent=date(m.snapshot_date);
     const coverage=m.coverage,total=Object.values(coverage).reduce((a,b)=>a+b,0);

@@ -27,11 +27,12 @@ const PUBLIC_FIELDS=['record_id','address','parcel_number','city','postal_code',
 function publicRecord(record){return Object.fromEntries(PUBLIC_FIELDS.filter(key=>Object.hasOwn(record,key)).map(key=>[key,record[key]]));}
 export function createApi(snapshot){
   const records=snapshot.records, byId=new Map(records.map(r=>[r.record_id,r]));
-  const totals={assessed_value:0,estimated_value:0};
-  for(const field of Object.keys(totals)){
-    for(const record of records){
-      if(Number.isFinite(record[field]) && record[field]>0)totals[field]+=record[field];
-    }
+  const totals = {assessed_value: 0, estimated_value: 0, matched_count: 0};
+  for (const record of records) {
+    if (assessedDifferencePercent(record) === null) continue;
+    totals.assessed_value += record.assessed_value;
+    totals.estimated_value += record.estimated_value;
+    totals.matched_count++;
   }
   const areaByRecord=new Map(records.map(r=>[r,propertyArea(r)]));
   const summary={totals,metadata:snapshot.metadata,areas:AREAS,home_types:[...new Set(records.map(r=>r.home_type).filter(Boolean))].sort()};

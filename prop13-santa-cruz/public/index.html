@@ -13,8 +13,8 @@
   <link rel="icon" href="/case-studies/prop13-santa-cruz/social.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/case-studies/prop13-santa-cruz/vendor/leaflet.css">
   <link rel="stylesheet" href="/case-studies/prop13-santa-cruz/vendor/MarkerCluster.css">
-  <link rel="stylesheet" href="/case-studies/prop13-santa-cruz/style.css?v=split-map-2">
-  <script type="module" src="/case-studies/prop13-santa-cruz/app.js?v=split-map-2"></script>
+  <link rel="stylesheet" href="/case-studies/prop13-santa-cruz/style.css?v=matched-totals-2">
+  <script type="module" src="/case-studies/prop13-santa-cruz/app.js?v=matched-totals-2"></script>
 </head>
 <body>
   <a href="#explore" class="skip">Skip to the data</a>
@@ -35,7 +35,11 @@
       <dl>
         <dt>Current assessed value</dt><dd id="total-assessed">…</dd>
         <dt>Estimated value</dt><dd id="total-estimated">…</dd>
+        <dt>Value difference</dt><dd id="total-difference">…</dd>
+        <dt>Estimated annual property tax foregone</dt><dd id="annual-tax-gap">…</dd>
+        <dt>Properties with both values</dt><dd id="total-matched">…</dd>
       </dl>
+      <p class="caption">Annual estimate applies California’s <a id="base-tax-rate" href="https://www.boe.ca.gov/proptaxes/decline-in-value/"></a> base rate to the value difference. Local voter-approved debt charges are excluded.</p>
     </section>
     <details class="case-study-intro" open>
       <summary>About REL case studies</summary>
@@ -78,9 +82,9 @@
       <div class="method-content">
         <p id="coverage-detail"></p><p id="coverage-outcomes"></p>
         <p><strong>Sources.</strong> Estimates come from a third-party property website. Assessed values come from verified Santa Cruz County annual bill totals. The comparison uses the total before exemptions. The address inventory comes from Santa Cruz County parcel records.</p>
-        <p><strong>Map locations.</strong> Points use recorded third-party property coordinates within a broad county-area bounding box, with recorded city parcel centers as a fallback. Parcel centers are approximate, not rooftop locations. Properties without coordinates remain in the list and are counted as unmapped; no address geocoding or location guesses are used. Each marker represents one property with an estimate, an assessed value, or both. Marker colors show the difference between the estimate and assessment as a percentage of the estimate. Gray indicates a missing comparison. Total Stats sums each available value independently across the full county snapshot.</p>
+        <p><strong>Map locations.</strong> Points use recorded third-party property coordinates within a broad county-area bounding box, with recorded city parcel centers as a fallback. Parcel centers are approximate, not rooftop locations. Properties without coordinates remain in the list and are counted as unmapped; no address geocoding or location guesses are used. Each marker represents one property with an estimate, an assessed value, or both. Marker colors show the difference between the estimate and assessment as a percentage of the estimate. Gray indicates a missing comparison.</p>
         <p><strong>Geography.</strong> City-limit flags use the county parcel boundary field, or the original city GIS flag where the county match is unavailable. Mailing-city names do not establish jurisdiction. Outside Santa Cruz city includes other municipalities and unincorporated areas. County inventory coverage is broader than current estimate and assessment coverage.</p>
-        <p><strong>Comparison.</strong> The site places the county assessed value for tax purposes beside a third-party property estimate. The two values may come from different dates. Estimates are not appraisals, and missing values are left blank.</p>
+        <p><strong>Comparison.</strong> Total Stats sums assessed and estimated values for the same properties across the study snapshot. The site places the county assessed value for tax purposes beside a third-party property estimate. The two values may come from different dates. Estimates are not appraisals, and missing values are left blank.</p>
         <p><strong>Limitations.</strong> Address matching, duplicate units and multi-parcel properties can affect comparisons. The available records are not a random sample. Differences cannot be attributed entirely to Proposition 13.</p>
         <p><strong>Proposition 13.</strong> California generally limits annual assessed-value growth to no more than 2%, with reassessment commonly triggered by a change in ownership or new construction. Individual acquisition histories are not established by this dataset.</p>
         <div class="sources"><a href="https://sccgis.santacruzcountyca.gov/server/rest/services/giswebp/MapServer/25">County parcel records</a><a href="https://www.boe.ca.gov/proptaxes/pdf/pub29.pdf">California property-tax overview</a></div>
