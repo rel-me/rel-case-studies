@@ -38,7 +38,8 @@ test('summary contains coverage metadata but no bill or payment data',()=>{
 });
 
 test('summary sums and counts properties with both values across pages',()=>{
-  const records=[...snapshot.records,{assessed_value:42},{estimated_value:73},{assessed_value:15,estimated_value:0}];
+  const partialRecords=[{assessed_value:42},{estimated_value:73},{assessed_value:15,estimated_value:0}];
+  const records=[...snapshot.records,...partialRecords.map(record=>({...record,in_santa_cruz_city:true}))];
   const result=createApi({metadata:{},records})('/api/summary',new URLSearchParams());
   assert.deepEqual(result.totals,{assessed_value:17580000,estimated_value:83160000,matched_count:80});
 });
@@ -54,7 +55,7 @@ test('map serves bounded aggregates or at most 25 sparse property points',()=>{
 test('map cluster averages exclude properties without comparisons',()=>{
   const records=Array.from({length:26},(_,index)=>({
     record_id:String(index),estimated_value:100,assessed_value:[10,70,130,190][index]??null,
-    latitude:36.98,longitude:-122.03
+    in_santa_cruz_city:true,latitude:36.98,longitude:-122.03
   }));
   const clustered=createApi({metadata:{},records})('/api/map',
     new URLSearchParams({bbox:'-122.4,36.7,-121.5,37.4',zoom:'10'}));
@@ -69,22 +70,29 @@ test('neighborhood selections filter both views and preserve an empty selection'
     {city:'Santa Cruz',postal_code:'95062',in_santa_cruz_city:false},
     {city:'Santa Cruz',postal_code:'95062',municipality:'City of Capitola',in_santa_cruz_city:false},
     {city:'SOQUEL',postal_code:'95073'},
-    {city:'Aptos',postal_code:'95003'}
+    {city:'Aptos',postal_code:'95003'},
+    {city:'Santa Cruz',postal_code:'95060',in_santa_cruz_city:false}
   ].map((record,index)=>({...record,record_id:String(index).repeat(14),
-                          estimated_value:900000,latitude:36.98,longitude:-121.95}));
+                          estimated_value:900000,assessed_value:400000,latitude:36.98,longitude:-121.95}));
   const neighborhoods=createApi({metadata:{},records});
-  const defaults=neighborhoods('/api/summary',new URLSearchParams()).areas
-    .filter(area=>area.selected).map(area=>area.id);
+  const {areas, metadata, totals}=neighborhoods('/api/summary',new URLSearchParams());
+  const defaults=areas.filter(area=>area.selected).map(area=>area.id);
   assert.deepEqual(defaults,['santa-cruz-city','live-oak','capitola','soquel']);
-  const params=new URLSearchParams({areas:defaults.join(','),bbox:'-122.4,36.7,-121.5,37.4',zoom:'19'});
-  for(const [areas,indices] of [[defaults.join(','),[0,1,2,3]],['capitola,soquel',[2,3]],['aptos',[4]],['',[]]]){
-    params.set('areas',areas);
+  assert.deepEqual(areas.map(area=>area.id),[...defaults,'other-santa-cruz']);
+  assert.equal(metadata.total_records,5);
+  assert.equal(metadata.with_estimate,5);
+  assert.deepEqual(totals,{estimated_value:4500000,assessed_value:2000000,matched_count:5});
+  const params=new URLSearchParams({bbox:'-122.4,36.7,-121.5,37.4',zoom:'19'});
+  for(const [selection,indices] of [[null,[0,1,2,3,5]],[defaults.join(','),[0,1,2,3]],['capitola,soquel',[2,3]],['aptos',[]],['soquel,aptos',[3]],['',[]]]){
+    if(selection !== null) params.set('areas',selection);
     assert.deepEqual(neighborhoods('/api/records',params).records.map(record=>Number(record.record_id[0])),indices);
     assert.deepEqual(neighborhoods('/api/map',params).points.map(point=>Number(point.record_id[0])),indices);
   }
   params.set('areas','live-oak,capitola');
   params.set('q','95062');
   assert.equal(neighborhoods('/api/records',params).total,2);
+  const limitedWorker=createWorker({metadata:{},records});
+  assert.equal((await limitedWorker.fetch(new Request(BASE+'/api/record?id='+records[4].record_id),allowed)).status,404);
   const invalid=await worker.fetch(new Request(BASE+'/api/records?areas=elsewhere'),allowed);
   assert.equal(invalid.status,400);
 });
@@ -104,7 +112,7 @@ test('every table column sorts in both directions with missing values last',asyn
     {record_id:'b',address:'2 Main',estimated_value:100,assessed_value:25},
     {record_id:'c',address:'30 Main',estimated_value:null,assessed_value:100},
     {record_id:'d',address:'40 Main',estimated_value:300,assessed_value:null}
-  ]});
+  ].map(record=>({...record,in_santa_cruz_city:true}))});
   const expected={
     address:['bacd','dcab'],estimate:['badc','dabc'],assessment:['bcad','acbd'],
     'assessment-gap':['abcd','bacd'],'assessment-percent-gap':['abcd','bacd']
@@ -126,7 +134,7 @@ test('property browsing exposes only the two requested values',()=>{
     {record_id:'bbbbbbbbbbbbbb',address:'2 Example',estimated_value:900000,assessed_value:300000,annual_tax:null,annual_paid:null,assessment_gap:600000,benchmark_gap:null,assessment_ratio:1/3,effective_tax_rate:null,latitude:36.981,longitude:-122.031},
     {record_id:'cccccccccccccc',address:'3 Example',estimated_value:800000,assessed_value:null,annual_tax:5000,annual_paid:null,assessment_gap:null,benchmark_gap:3000,assessment_ratio:null,effective_tax_rate:.00625,latitude:36.982,longitude:-122.032}
   ];
-  const combined=createApi({metadata:{},records});
+  const combined=createApi({metadata:{},records:records.map(record=>({...record,in_santa_cruz_city:true}))});
   const page=combined('/api/records',new URLSearchParams({view:'all',sort:'assessment-gap'}));
   assert.equal(page.total,3);assert.equal(new Set(page.records.map(r=>r.record_id)).size,3);
   assert.deepEqual(page.records.map(r=>r.address),['1 Example','2 Example','3 Example']);
