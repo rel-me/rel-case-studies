@@ -12,6 +12,10 @@ export const AREAS = [
   { id: 'other', label: 'Other / unknown' }
 ];
 
+// Both crawl queues had no pending work in these areas on December 15, 2026.
+const completeAreaIds = new Set(['santa-cruz-city', 'live-oak', 'capitola', 'soquel', 'other-santa-cruz']);
+export const PUBLISHED_AREAS = AREAS.filter(area => completeAreaIds.has(area.id));
+
 export function propertyArea(record) {
   const city = (record.city || '').split(',')[0].trim().toLowerCase();
   const municipality = (record.municipality || '').trim().toLowerCase();

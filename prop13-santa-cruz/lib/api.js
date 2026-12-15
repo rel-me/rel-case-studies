@@ -1,9 +1,10 @@
 import {selectRecords, hasLocation, mapBand, assessedDifferencePercent} from './study.js';
 import {averageGap, gapBand} from '../public/map-colors.js';
-import {AREAS, propertyArea} from './areas.js';
+import {AREAS, PUBLISHED_AREAS, propertyArea} from './areas.js';
 
 export const PAGE_LIMIT=25;
 const areaIds=new Set(AREAS.map(area=>area.id));
+const publishedAreaIds=new Set(PUBLISHED_AREAS.map(area=>area.id));
 const integer=(value,min,max,name)=>{
   if(!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value)<min || Number(value)>max) throw new Error('Invalid '+name);
   return Number(value);
@@ -26,16 +27,27 @@ function bounds(rows){
 const PUBLIC_FIELDS=['record_id','address','parcel_number','city','postal_code','in_santa_cruz_city','municipality','home_type','estimated_value','assessed_value','assessment_year','assessment_source','latitude','longitude'];
 function publicRecord(record){return Object.fromEntries(PUBLIC_FIELDS.filter(key=>Object.hasOwn(record,key)).map(key=>[key,record[key]]));}
 export function createApi(snapshot){
-  const records=snapshot.records, byId=new Map(records.map(r=>[r.record_id,r]));
+  const areaByRecord=new Map();
+  for (const record of snapshot.records) {
+    const area = propertyArea(record);
+    if (publishedAreaIds.has(area)) areaByRecord.set(record, area);
+  }
+  const records=[...areaByRecord.keys()], byId=new Map(records.map(r=>[r.record_id,r]));
   const totals = {assessed_value: 0, estimated_value: 0, matched_count: 0};
+  const metadata = {...snapshot.metadata, total_records: records.length,
+    with_estimate: 0, with_assessment: 0, with_location: 0};
   for (const record of records) {
+    if (record.estimated_value > 0) metadata.with_estimate++;
+    if (record.assessed_value > 0) metadata.with_assessment++;
+    if (hasLocation(record)) metadata.with_location++;
     if (assessedDifferencePercent(record) === null) continue;
     totals.assessed_value += record.assessed_value;
     totals.estimated_value += record.estimated_value;
     totals.matched_count++;
   }
-  const areaByRecord=new Map(records.map(r=>[r,propertyArea(r)]));
-  const summary={totals,metadata:snapshot.metadata,areas:AREAS,home_types:[...new Set(records.map(r=>r.home_type).filter(Boolean))].sort()};
+  metadata.without_assessment = records.length - metadata.with_assessment;
+  metadata.with_assessment_comparison = totals.matched_count;
+  const summary={totals,metadata,areas:PUBLISHED_AREAS,home_types:[...new Set(records.map(r=>r.home_type).filter(Boolean))].sort()};
   return function api(path,params){
     for(const key of params.keys())if(params.getAll(key).length>1)throw new Error('Duplicate parameter');
     if(path==='/api/summary')return summary;
